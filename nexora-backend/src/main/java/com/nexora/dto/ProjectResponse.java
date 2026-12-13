@@ -20,6 +20,7 @@ public class ProjectResponse {
     private Long ownerId;
     private String ownerName;
     private String ownerEmail;
+    private String ownerProfileImage;
     private String image;
     private LocalDateTime createdAt;
     private boolean likedByCurrentUser;

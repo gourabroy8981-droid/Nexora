@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import API from "../services/api";
+import API, { resolveImageUrl } from "../services/api";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext";
 
@@ -65,9 +65,17 @@ function Leaderboard() {
                 <span className="text-lg sm:text-xl font-extrabold w-9 text-center">
                   {getMedal(user.rank)}
                 </span>
-                <div className="w-10 h-10 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 text-white font-bold flex items-center justify-center shrink-0">
-                  {user.name?.charAt(0)?.toUpperCase()}
-                </div>
+                {resolveImageUrl(user.profileImage) ? (
+                  <img
+                    src={resolveImageUrl(user.profileImage)}
+                    alt={user.name}
+                    className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 text-white font-bold flex items-center justify-center shrink-0">
+                    {user.name?.charAt(0)?.toUpperCase()}
+                  </div>
+                )}
                 <span className="font-bold text-sm sm:text-base">{user.name}</span>
               </div>
 

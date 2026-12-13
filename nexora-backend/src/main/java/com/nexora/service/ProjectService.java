@@ -321,6 +321,7 @@ public class ProjectService {
                 project.getUser().getId(),
                 project.getUser().getName(),
                 project.getUser().getEmail(),
+                UserService.resolveProfileImageUrl(project.getUser()),
                 imageUrl,
                 project.getCreatedAt(),
                 liked,

@@ -164,8 +164,10 @@ function Profile() {
 
             await API.put("/users/profile", formData);
             await fetchProfile();
+            window.dispatchEvent(new Event("profileUpdated"));
             showToast("Profile updated!", "success");
             setImage(null);
+            setPreview(null);
             setIsEditing(false);
         } catch (err) {
             console.error("ERROR:", err);
@@ -538,26 +540,47 @@ function Profile() {
                             <p className="text-sm text-gray-400 py-4 text-center">No users found.</p>
                         ) : (
                             <div className="space-y-2 max-h-80 overflow-y-auto">
-                                {followModal.users.map((u) => (
+                                {followModal.users.map((u) => {
+                                    const avatarUrl = resolveImageUrl(u.profileImage);
+                                    return (
                                     <div
                                         key={u.id}
-                                        className="flex items-center justify-between p-2.5 rounded-lg bg-gray-50 dark:bg-[#24313E]"
+                                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-gray-50 dark:bg-[#24313E]"
                                     >
-                                        <div>
-                                            <p className="text-sm font-semibold text-gray-800 dark:text-white">
-                                                {u.name}
-                                            </p>
-                                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                                                ⚡ {u.devScore} • {u.badge}
-                                            </p>
+                                        <div
+                                            onClick={() => {
+                                                setFollowModal({ open: false, title: "", users: [] });
+                                                navigate(`/profile/${u.id}`);
+                                            }}
+                                            className="flex items-center gap-3 min-w-0 cursor-pointer"
+                                        >
+                                            {avatarUrl ? (
+                                                <img
+                                                    src={avatarUrl}
+                                                    alt={u.name}
+                                                    className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                                                />
+                                            ) : (
+                                                <div className="w-10 h-10 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-sm">
+                                                    {u.name?.charAt(0)?.toUpperCase()}
+                                                </div>
+                                            )}
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-semibold text-gray-800 dark:text-white truncate hover:text-indigo-400">
+                                                    {u.name}
+                                                </p>
+                                                <p className="text-xs text-gray-500 dark:text-gray-400">
+                                                    ⚡ {u.devScore} • {u.badge}
+                                                </p>
+                                            </div>
                                         </div>
-                                        <div className="flex gap-2">
+                                        <div className="flex gap-2 shrink-0">
                                             <button
                                                 onClick={() => {
                                                     setFollowModal({ open: false, title: "", users: [] });
                                                     navigate(`/profile/${u.id}`);
                                                 }}
-                                                className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs"
+                                                className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-xs font-semibold"
                                             >
                                                 View
                                             </button>
@@ -566,13 +589,14 @@ function Profile() {
                                                     setFollowModal({ open: false, title: "", users: [] });
                                                     navigate(`/chat/${u.id}`);
                                                 }}
-                                                className="px-3 py-1 bg-cyan-500 text-black rounded-lg text-xs"
+                                                className="px-3 py-1 bg-emerald-500 text-white rounded-lg text-xs font-semibold"
                                             >
                                                 Chat
                                             </button>
                                         </div>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

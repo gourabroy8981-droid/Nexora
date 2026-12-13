@@ -264,7 +264,15 @@ public class UserService {
     // =========================
     public List<LeaderboardResponse> getTopUsers() {
 
-        List<User> users = userRepository.findTop10ByOrderByDevScoreDesc();
+        List<User> users = userRepository.findAll()
+                .stream()
+                .filter(u -> u.isActive() && !u.isDeleted() && u.getRole() != Role.ADMIN)
+                .sorted((u1, u2) -> Integer.compare(
+                        u2.getDevScore() != null ? u2.getDevScore() : 0,
+                        u1.getDevScore() != null ? u1.getDevScore() : 0
+                ))
+                .limit(10)
+                .toList();
         List<LeaderboardResponse> leaderboard = new ArrayList<>();
 
         int rank = 1;
@@ -280,11 +288,26 @@ public class UserService {
                     user.getId(),
                     user.getName(),
                     score,
-                    badge
+                    badge,
+                    resolveProfileImageUrl(user)
             ));
         }
 
         return leaderboard;
+    }
+
+    public static String resolveProfileImageUrl(User user) {
+        if (user == null) {
+            return null;
+        }
+        if (user.getImageData() != null && user.getImageData().length > 0) {
+            return "/api/users/" + user.getId() + "/image";
+        }
+        if (user.getProfileImage() != null
+                && (user.getProfileImage().startsWith("http://") || user.getProfileImage().startsWith("https://"))) {
+            return user.getProfileImage();
+        }
+        return null;
     }
 
     // =========================
@@ -363,35 +386,27 @@ public class UserService {
     }
 
     public List<SuggestedUserResponse> getFollowers(Long userId) {
+        List<Long> viewerFollowingIds = getCurrentViewerFollowingIds();
         return followRepository.findByFollowing_Id(userId)
                 .stream()
                 .map(Follow::getFollower)
-                .filter(u -> u != null && u.isActive() && !u.isDeleted())
-                .map(u -> new SuggestedUserResponse(
-                        u.getId(),
-                        u.getName(),
-                        u.getDevScore() != null ? u.getDevScore() : 0,
-                        u.getBadge() != null ? u.getBadge().name() : "NONE"
-                ))
+                .filter(u -> u != null && u.isActive() && !u.isDeleted() && u.getRole() != Role.ADMIN)
+                .map(u -> toSuggestedUserResponse(u, viewerFollowingIds.contains(u.getId())))
                 .toList();
     }
 
     public List<SuggestedUserResponse> getFollowing(Long userId) {
+        List<Long> viewerFollowingIds = getCurrentViewerFollowingIds();
         return followRepository.findByFollower_Id(userId)
                 .stream()
                 .map(Follow::getFollowing)
-                .filter(u -> u != null && u.isActive() && !u.isDeleted())
-                .map(u -> new SuggestedUserResponse(
-                        u.getId(),
-                        u.getName(),
-                        u.getDevScore() != null ? u.getDevScore() : 0,
-                        u.getBadge() != null ? u.getBadge().name() : "NONE"
-                ))
+                .filter(u -> u != null && u.isActive() && !u.isDeleted() && u.getRole() != Role.ADMIN)
+                .map(u -> toSuggestedUserResponse(u, viewerFollowingIds.contains(u.getId())))
                 .toList();
     }
 
     // =========================
-    // Suggested Developers (FIXED)
+    // Suggested Developers (All non-followed non-admin developers)
     // =========================
     public List<SuggestedUserResponse> getSuggestedDevelopers(Long currentUserId) {
 
@@ -409,22 +424,60 @@ public class UserService {
                                 user.isActive() &&
                                 !user.isDeleted() &&
                                 !user.isLocked() &&
+                                user.getRole() != Role.ADMIN &&
                                 !user.getId().equals(currentUserId) &&
                                 !followingIds.contains(user.getId()))
-                .sorted((u1, u2) ->
-                        Integer.compare(
-                                u2.getDevScore() != null ? u2.getDevScore() : 0,
-                                u1.getDevScore() != null ? u1.getDevScore() : 0
-                        )
-                )
-                .limit(5)
-                .map(user -> new SuggestedUserResponse(
-                        user.getId(),
-                        user.getName(),
-                        user.getDevScore() != null ? user.getDevScore() : 0,
-                        user.getBadge() != null ? user.getBadge().name() : "NONE"
-                ))
+                .sorted((u1, u2) -> Long.compare(u2.getId(), u1.getId()))
+                .map(user -> toSuggestedUserResponse(user, false))
                 .toList();
+    }
+
+    public List<SuggestedUserResponse> getDeveloperDirectory(Long currentUserId) {
+        List<Long> followingIds = followRepository
+                .findByFollower_Id(currentUserId)
+                .stream()
+                .filter(f -> f.getFollowing() != null)
+                .map(f -> f.getFollowing().getId())
+                .toList();
+
+        return userRepository.findAll()
+                .stream()
+                .filter(user ->
+                        user.getId() != null &&
+                                user.isActive() &&
+                                !user.isDeleted() &&
+                                !user.isLocked() &&
+                                user.getRole() != Role.ADMIN &&
+                                !user.getId().equals(currentUserId))
+                .sorted((u1, u2) -> Long.compare(u2.getId(), u1.getId()))
+                .map(user -> toSuggestedUserResponse(user, followingIds.contains(user.getId())))
+                .toList();
+    }
+
+    private List<Long> getCurrentViewerFollowingIds() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getName() == null) {
+            return List.of();
+        }
+        return userRepository.findByEmail(auth.getName())
+                .map(viewer -> followRepository.findByFollower_Id(viewer.getId())
+                        .stream()
+                        .filter(f -> f.getFollowing() != null)
+                        .map(f -> f.getFollowing().getId())
+                        .toList())
+                .orElse(List.of());
+    }
+
+    private SuggestedUserResponse toSuggestedUserResponse(User user, boolean following) {
+        return new SuggestedUserResponse(
+                user.getId(),
+                user.getName(),
+                user.getDevScore() != null ? user.getDevScore() : 0,
+                user.getBadge() != null ? user.getBadge().name() : "NONE",
+                resolveProfileImageUrl(user),
+                user.getBio(),
+                following
+        );
     }
 
     // =========================
@@ -495,7 +548,7 @@ public class UserService {
 
         return userRepository.findAll()
                 .stream()
-                .filter(user -> user.isActive() && !user.isDeleted())
+                .filter(user -> user.isActive() && !user.isDeleted() && user.getRole() != Role.ADMIN)
                 .map(user -> UserResponse.builder()
                         .id(user.getId())
                         .name(user.getName())
@@ -505,6 +558,7 @@ public class UserService {
                         .badge(user.getBadge() != null ? user.getBadge().name() : "NONE")
                         .active(user.isActive())
                         .locked(user.isLocked())
+                        .profileImage(resolveProfileImageUrl(user))
                         .build()
                 )
                 .toList();

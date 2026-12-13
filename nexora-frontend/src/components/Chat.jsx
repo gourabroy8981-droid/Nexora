@@ -1,11 +1,68 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
-import API from "../services/api";
+import API, { resolveImageUrl } from "../services/api";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "http://localhost:8080/ws";
+
+function Avatar({ name, profileImage, size = "w-11 h-11", online = false }) {
+  const url = resolveImageUrl(profileImage);
+  return (
+    <div className="relative shrink-0">
+      {url ? (
+        <img
+          src={url}
+          alt={name || "User"}
+          className={`${size} rounded-full object-cover border border-slate-200 dark:border-slate-700`}
+        />
+      ) : (
+        <div
+          className={`${size} rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center font-bold text-sm`}
+        >
+          {name?.charAt(0)?.toUpperCase() || "U"}
+        </div>
+      )}
+      {online && (
+        <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white dark:border-[#111b21]" />
+      )}
+    </div>
+  );
+}
+
+function formatMessageTime(ts) {
+  if (!ts) return "";
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatSidebarTime(ts) {
+  if (!ts) return "";
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const msgDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((today - msgDay) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return formatMessageTime(ts);
+  if (diffDays === 1) return "Yesterday";
+  return date.toLocaleDateString([], { day: "2-digit", month: "short" });
+}
+
+function getDateLabel(ts) {
+  if (!ts) return null;
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const msgDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((today - msgDay) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return date.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+}
 
 function ChatPage() {
   const [senderId, setSenderId] = useState(() => {
@@ -13,6 +70,7 @@ function ChatPage() {
     return stored ? Number(stored) : null;
   });
   const { userId } = useParams();
+  const navigate = useNavigate();
 
   const [users, setUsers] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
@@ -21,6 +79,7 @@ function ChatPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [stompClient, setStompClient] = useState(null);
   const [onlineUsers, setOnlineUsers] = useState([]);
+  const [followingIds, setFollowingIds] = useState([]);
   const [chatSummary, setChatSummary] = useState({});
   const [typingUsers, setTypingUsers] = useState({});
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -62,18 +121,29 @@ function ChatPage() {
 
   useEffect(() => {
     API.get("/users/all")
-        .then(res => setUsers(res.data))
-        .catch(console.error);
+      .then((res) => setUsers(res.data || []))
+      .catch(console.error);
+
+    API.get("/chat/online-users")
+      .then((res) => setOnlineUsers((res.data || []).map(Number)))
+      .catch(console.error);
   }, []);
 
   useEffect(() => {
     loadSummary();
+    if (!senderId) return;
+    API.get(`/users/${senderId}/following`)
+      .then((res) => setFollowingIds((res.data || []).map((u) => Number(u.id))))
+      .catch(console.error);
   }, [senderId]);
 
   useEffect(() => {
     if (userId && users.length > 0) {
-      const user = users.find(u => u.id === Number(userId));
-      if (user) setSelectedUser(user);
+      const user = users.find((u) => u.id === Number(userId));
+      if (user) {
+        setSelectedUser(user);
+        setShowSidebar(false);
+      }
     }
   }, [userId, users]);
 
@@ -88,27 +158,28 @@ function ChatPage() {
           const data = JSON.parse(msg.body);
 
           if (data.seen === true && data.content === null) {
-            setMessages(prev =>
-                prev.map(m =>
-                    Number(m.senderId) === Number(data.senderId) &&
-                    Number(m.receiverId) === Number(data.receiverId)
-                        ? { ...m, seen: true }
-                        : m
-                )
+            setMessages((prev) =>
+              prev.map((m) =>
+                Number(m.senderId) === Number(data.senderId) &&
+                Number(m.receiverId) === Number(data.receiverId)
+                  ? { ...m, seen: true }
+                  : m
+              )
             );
             return;
           }
 
-          setMessages(prev => {
-            if (prev.some(m => m.id === data.id)) return prev;
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === data.id)) return prev;
             return [...prev, data];
           });
 
-          const peerId = Number(data.senderId) === Number(senderId)
-            ? Number(data.receiverId)
-            : Number(data.senderId);
+          const peerId =
+            Number(data.senderId) === Number(senderId)
+              ? Number(data.receiverId)
+              : Number(data.senderId);
 
-          setChatSummary(prev => {
+          setChatSummary((prev) => {
             const existing = prev[peerId] || { unreadCount: 0 };
             const isIncomingUnread = Number(data.senderId) !== Number(senderId);
             return {
@@ -116,13 +187,16 @@ function ChatPage() {
               [peerId]: {
                 ...existing,
                 lastMessage: data.content,
-                unreadCount: isIncomingUnread ? (existing.unreadCount || 0) + 1 : existing.unreadCount || 0,
-              }
+                lastTimestamp: data.timestamp || new Date().toISOString(),
+                unreadCount: isIncomingUnread
+                  ? (existing.unreadCount || 0) + 1
+                  : existing.unreadCount || 0,
+              },
             };
           });
 
           if (Number(data.senderId) !== Number(senderId)) {
-            setTypingUsers(prev => ({ ...prev, [Number(data.senderId)]: false }));
+            setTypingUsers((prev) => ({ ...prev, [Number(data.senderId)]: false }));
           }
         });
 
@@ -134,18 +208,18 @@ function ChatPage() {
         client.subscribe(`/topic/typing/${senderId}`, (msg) => {
           const data = JSON.parse(msg.body);
           const fromId = Number(data.senderId);
-          setTypingUsers(prev => ({ ...prev, [fromId]: Boolean(data.typing) }));
+          setTypingUsers((prev) => ({ ...prev, [fromId]: Boolean(data.typing) }));
 
           if (typingTimeoutsRef.current[fromId]) {
             clearTimeout(typingTimeoutsRef.current[fromId]);
           }
           if (data.typing) {
             typingTimeoutsRef.current[fromId] = setTimeout(() => {
-              setTypingUsers(prev => ({ ...prev, [fromId]: false }));
+              setTypingUsers((prev) => ({ ...prev, [fromId]: false }));
             }, 2500);
           }
         });
-      }
+      },
     });
 
     client.activate();
@@ -158,16 +232,15 @@ function ChatPage() {
     if (!selectedUser || !senderId) return;
 
     API.get(`/chat/messages/${senderId}/${selectedUser.id}`)
-        .then(res => {
-          const normalized = res.data.map(msg => ({
-            ...msg,
-            senderId: Number(msg.senderId),
-            receiverId: Number(msg.receiverId)
-          }));
-          setMessages(normalized);
-        })
-        .catch(console.error);
-
+      .then((res) => {
+        const normalized = (res.data || []).map((msg) => ({
+          ...msg,
+          senderId: Number(msg.senderId),
+          receiverId: Number(msg.receiverId),
+        }));
+        setMessages(normalized);
+      })
+      .catch(console.error);
   }, [selectedUser, senderId]);
 
   const sendMessage = () => {
@@ -176,13 +249,13 @@ function ChatPage() {
     const msg = {
       senderId,
       receiverId: selectedUser.id,
-      content: text,
-      seen: false
+      content: text.trim(),
+      seen: false,
     };
 
     stompClient.publish({
       destination: "/app/private-message",
-      body: JSON.stringify(msg)
+      body: JSON.stringify(msg),
     });
 
     stompClient.publish({
@@ -190,8 +263,8 @@ function ChatPage() {
       body: JSON.stringify({
         senderId,
         receiverId: selectedUser.id,
-        typing: false
-      })
+        typing: false,
+      }),
     });
 
     setText("");
@@ -210,20 +283,21 @@ function ChatPage() {
         body: JSON.stringify({
           senderId,
           receiverId: selectedUser.id,
-          typing: true
-        })
+          typing: true,
+        }),
       });
     }
   };
 
   const addEmoji = (emoji) => {
-    setText(prev => prev + emoji);
+    setText((prev) => prev + emoji);
   };
 
   useEffect(() => {
     if (!selectedUser || !stompClient?.active) return;
 
-    const hasUnseen = messages.some(m =>
+    const hasUnseen = messages.some(
+      (m) =>
         Number(m.senderId) === Number(selectedUser.id) &&
         Number(m.receiverId) === Number(senderId) &&
         !m.seen
@@ -235,244 +309,340 @@ function ChatPage() {
       destination: "/app/seen",
       body: JSON.stringify({
         senderId: selectedUser.id,
-        receiverId: senderId
-      })
+        receiverId: senderId,
+      }),
     });
 
-    setChatSummary(prev => ({
+    setChatSummary((prev) => ({
       ...prev,
       [Number(selectedUser.id)]: {
         ...(prev[Number(selectedUser.id)] || {}),
-        unreadCount: 0
-      }
+        unreadCount: 0,
+      },
     }));
-
   }, [messages, selectedUser, senderId, stompClient]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const currentUser = users.find(u => Number(u.id) === Number(senderId));
+  const currentUser = users.find((u) => Number(u.id) === Number(senderId));
 
   const filteredUsers = users
-    .filter(u => Number(u.id) !== Number(senderId))
-    .filter(u =>
+    .filter((u) => Number(u.id) !== Number(senderId))
+    .filter((u) => {
+      const uid = Number(u.id);
+      const isFollowed = followingIds.includes(uid);
+      const hasChatHistory = Boolean(chatSummary[uid] || chatSummary[String(uid)]);
+      const isSelectedOrParam =
+        Number(selectedUser?.id) === uid || (userId && Number(userId) === uid);
+      return isFollowed || hasChatHistory || isSelectedOrParam;
+    })
+    .filter((u) =>
       `${u.name || ""} ${u.email || ""}`
         .toLowerCase()
         .includes(searchTerm.trim().toLowerCase())
-    );
+    )
+    .sort((a, b) => {
+      const sumA = chatSummary[a.id] || chatSummary[String(a.id)];
+      const sumB = chatSummary[b.id] || chatSummary[String(b.id)];
+      const timeA = sumA?.lastTimestamp ? new Date(sumA.lastTimestamp).getTime() : 0;
+      const timeB = sumB?.lastTimestamp ? new Date(sumB.lastTimestamp).getTime() : 0;
+      if (timeB !== timeA) return timeB - timeA;
+      const onlineA = onlineUsers.includes(Number(a.id)) ? 1 : 0;
+      const onlineB = onlineUsers.includes(Number(b.id)) ? 1 : 0;
+      if (onlineB !== onlineA) return onlineB - onlineA;
+      return (a.name || "").localeCompare(b.name || "");
+    });
 
-  const filteredMessages = messages.filter(msg => {
+  const filteredMessages = messages.filter((msg) => {
     if (!selectedUser) return false;
-
     return (
-        (Number(msg.senderId) === Number(senderId) &&
-            Number(msg.receiverId) === Number(selectedUser.id)) ||
-        (Number(msg.senderId) === Number(selectedUser.id) &&
-            Number(msg.receiverId) === Number(senderId))
+      (Number(msg.senderId) === Number(senderId) &&
+        Number(msg.receiverId) === Number(selectedUser.id)) ||
+      (Number(msg.senderId) === Number(selectedUser.id) &&
+        Number(msg.receiverId) === Number(senderId))
     );
   });
 
   const renderTicks = (msg) => {
     if (Number(msg.senderId) !== Number(senderId)) return null;
-    if (msg.seen) return "✓✓";
-    const isReceiverOnline = onlineUsers.includes(msg.receiverId);
-    return isReceiverOnline ? "✓✓" : "✓";
+    if (msg.seen) {
+      return <span className="text-[#53bdeb] font-bold tracking-tighter">✓✓</span>;
+    }
+    const isReceiverOnline = onlineUsers.includes(Number(msg.receiverId));
+    return (
+      <span className="text-slate-500 dark:text-slate-300/80 font-bold tracking-tighter">
+        {isReceiverOnline ? "✓✓" : "✓"}
+      </span>
+    );
   };
 
   return (
-      <div className="flex h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] font-sans transition-colors duration-200 overflow-hidden">
-
-        {/* SIDEBAR */}
-        <div className={`${showSidebar ? "flex" : "hidden"} md:flex w-full md:w-[32%] lg:w-[28%] min-w-0 md:min-w-[270px] border-r border-slate-200 dark:border-slate-800 flex-col bg-white dark:bg-[#0F1624]`}>
-
-          {/* Header */}
-          <div className="h-[60px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center px-4 border-b dark:border-gray-700">
-            <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">
-              {currentUser?.name?.charAt(0)?.toUpperCase() || "U"}
-            </div>
-            <h2 className="ml-4 font-bold text-gray-800 dark:text-white">
-              {currentUser?.name ? `${currentUser.name} • Chats` : "Chats"}
-            </h2>
-          </div>
-
-          {/* Search */}
-          <div className="p-3">
-            <input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search contacts..."
-                className="w-full bg-[#f0f2f5] dark:bg-[#202c33] text-gray-800 dark:text-white text-sm py-2 px-4 rounded-xl focus:outline-none"
+    <div className="flex h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] font-sans transition-colors duration-200 overflow-hidden">
+      {/* CONTACTS SIDEBAR */}
+      <div
+        className={`${
+          showSidebar ? "flex" : "hidden"
+        } md:flex w-full md:w-[34%] lg:w-[30%] min-w-0 md:min-w-[290px] border-r border-slate-200 dark:border-slate-800 flex-col bg-white dark:bg-[#111b21]`}
+      >
+        {/* Header */}
+        <div className="h-[62px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-700/70 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <Avatar
+              name={currentUser?.name || "You"}
+              profileImage={currentUser?.profileImage}
+              size="w-10 h-10"
+              online={true}
             />
+            <div className="min-w-0">
+              <h2 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                {currentUser?.name || "Chats"}
+              </h2>
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                {onlineUsers.length} online
+              </p>
+            </div>
           </div>
+        </div>
 
-          {/* Users */}
-          <div className="flex-1 overflow-y-auto">
-            {filteredUsers.map(user => {
-                const summary = chatSummary[user.id] || chatSummary[String(user.id)];
-                const unreadCount = summary?.unreadCount || 0;
-                const isTyping = typingUsers[Number(user.id)];
+        {/* Search */}
+        <div className="p-2.5 border-b border-slate-100 dark:border-slate-800/80">
+          <input
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search or start new chat..."
+            className="w-full bg-[#f0f2f5] dark:bg-[#202c33] text-slate-800 dark:text-white text-sm py-2 px-4 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+          />
+        </div>
 
-                return (
-                <div
-                    key={user.id}
-                    onClick={() => {
-                      setSelectedUser(user);
-                      setShowSidebar(false);
-                      setChatSummary(prev => ({
-                        ...prev,
-                        [user.id]: { ...(prev[user.id] || {}), unreadCount: 0 }
-                      }));
-                    }}
-                    className={`flex items-center justify-between px-4 py-3 cursor-pointer ${
-                        selectedUser?.id === user.id
-                            ? "bg-[#f0f2f5] dark:bg-[#2a3942]"
-                            : "hover:bg-gray-50 dark:hover:bg-[#202c33]"
-                    }`}
-                >
-                  <div className="flex items-center min-w-0">
-                    <div className="relative shrink-0">
-                      <div className="w-12 h-12 rounded-full bg-blue-200 text-gray-800 flex items-center justify-center font-bold">
-                        {user.name.charAt(0)}
-                      </div>
-                      {onlineUsers.includes(Number(user.id)) && (
-                          <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-[#111b21]"></div>
+        {/* Users List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/50">
+          {filteredUsers.map((user) => {
+            const summary = chatSummary[user.id] || chatSummary[String(user.id)];
+            const unreadCount = summary?.unreadCount || 0;
+            const isTyping = typingUsers[Number(user.id)];
+            const isOnline = onlineUsers.includes(Number(user.id));
+
+            return (
+              <div
+                key={user.id}
+                onClick={() => {
+                  setSelectedUser(user);
+                  setShowSidebar(false);
+                  setChatSummary((prev) => ({
+                    ...prev,
+                    [user.id]: { ...(prev[user.id] || {}), unreadCount: 0 },
+                  }));
+                }}
+                className={`flex items-center justify-between px-4 py-3 cursor-pointer transition ${
+                  selectedUser?.id === user.id
+                    ? "bg-[#f0f2f5] dark:bg-[#2a3942]"
+                    : "hover:bg-slate-50 dark:hover:bg-[#202c33]/70"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <Avatar
+                    name={user.name}
+                    profileImage={user.profileImage}
+                    size="w-12 h-12"
+                    online={isOnline}
+                  />
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                        {user.name}
+                      </h4>
+                      {summary?.lastTimestamp && (
+                        <span
+                          className={`text-[11px] shrink-0 ${
+                            unreadCount > 0
+                              ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                              : "text-slate-400"
+                          }`}
+                        >
+                          {formatSidebarTime(summary.lastTimestamp)}
+                        </span>
                       )}
                     </div>
 
-                    <div className="ml-4 min-w-0">
-                      <h4 className="font-semibold text-gray-800 dark:text-white truncate">{user.name}</h4>
-                      <p className={`text-xs truncate ${isTyping ? "text-green-500 font-medium" : "text-gray-500 dark:text-gray-400"}`}>
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <p
+                        className={`text-xs truncate ${
+                          isTyping
+                            ? "text-emerald-500 font-medium"
+                            : "text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
                         {isTyping
                           ? "typing..."
                           : summary?.lastMessage
-                            ? summary.lastMessage
-                            : onlineUsers.includes(Number(user.id))
-                              ? "online"
-                              : ""}
+                          ? summary.lastMessage
+                          : isOnline
+                          ? "online"
+                          : "Tap to chat"}
                       </p>
+
+                      {unreadCount > 0 && selectedUser?.id !== user.id && (
+                        <span className="bg-emerald-500 text-white text-[11px] font-bold min-w-[20px] h-5 px-1.5 rounded-full flex items-center justify-center shrink-0">
+                          {unreadCount}
+                        </span>
+                      )}
                     </div>
                   </div>
-
-                  {unreadCount > 0 && selectedUser?.id !== user.id && (
-                    <span className="ml-2 bg-green-500 text-white text-xs font-bold px-2 py-0.5 rounded-full shrink-0">
-                      {unreadCount}
-                    </span>
-                  )}
                 </div>
-                );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </div>
+      </div>
 
-        {/* CHAT AREA */}
-        <div className={`flex-1 flex flex-col ${showSidebar ? "hidden md:flex" : "flex"}`}>
+      {/* CHAT AREA */}
+      <div className={`flex-1 flex flex-col ${showSidebar ? "hidden md:flex" : "flex"}`}>
+        {selectedUser ? (
+          <>
+            {/* Chat Header */}
+            <div className="h-[62px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-700/70 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  onClick={() => setShowSidebar(true)}
+                  className="md:hidden text-xl text-slate-700 dark:text-slate-200 pr-1"
+                  aria-label="Back to contacts"
+                >
+                  ←
+                </button>
 
-          {selectedUser ? (
-              <>
-                {/* Header */}
-                <div className="h-[60px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center px-4">
-
-                  {/* BACK BUTTON (mobile only) */}
-                  <button
-                      onClick={() => setShowSidebar(true)}
-                      className="md:hidden mr-3 text-xl"
-                  >
-                    ←
-                  </button>
-
-                  <div className="w-10 h-10 rounded-full bg-blue-200 text-gray-800 font-bold flex items-center justify-center mr-3">
-                    {selectedUser.name.charAt(0)}
-                  </div>
-
-                  <div>
-                    <h3 className="font-semibold text-gray-800 dark:text-white">{selectedUser.name}</h3>
+                <div
+                  onClick={() => navigate(`/profile/${selectedUser.id}`)}
+                  className="flex items-center gap-3 cursor-pointer min-w-0"
+                >
+                  <Avatar
+                    name={selectedUser.name}
+                    profileImage={selectedUser.profileImage}
+                    size="w-10 h-10"
+                    online={onlineUsers.includes(Number(selectedUser.id))}
+                  />
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate hover:underline">
+                      {selectedUser.name}
+                    </h3>
                     {typingUsers[Number(selectedUser.id)] ? (
-                      <p className="text-xs text-green-500 font-medium">typing...</p>
-                    ) : onlineUsers.includes(Number(selectedUser.id)) && (
-                      <p className="text-xs text-green-500">online</p>
+                      <p className="text-xs text-emerald-500 font-medium">typing...</p>
+                    ) : onlineUsers.includes(Number(selectedUser.id)) ? (
+                      <p className="text-xs text-emerald-500">online</p>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">offline</p>
                     )}
                   </div>
                 </div>
-
-                {/* Messages */}
-                <div className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 flex flex-col space-y-2">
-
-                  {filteredMessages.map((msg, i) => {
-                    const isMine = Number(msg.senderId) === Number(senderId);
-
-                    return (
-                        <div
-                            key={msg.id || i}
-                            className={`flex ${isMine ? "justify-end" : "justify-start"}`}
-                        >
-                          <div
-                              className={`px-3.5 py-2 max-w-[85%] sm:max-w-[70%] text-sm rounded-2xl shadow-sm ${
-                                  isMine
-                                      ? "bg-indigo-600 text-white rounded-br-sm"
-                                      : "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-bl-sm"
-                              }`}
-                          >
-                            {msg.content}
-
-                            {isMine && (
-                                <div className={`text-[11px] text-right mt-1 ${msg.seen ? "text-cyan-200" : "text-indigo-200"}`}>
-                                  {renderTicks(msg)}
-                                </div>
-                            )}
-                          </div>
-                        </div>
-                    );
-                  })}
-
-                  <div ref={messagesEndRef}></div>
-                </div>
-
-                {/* Emoji Picker */}
-                {showEmojiPicker && (
-                    <div className="p-3 flex flex-wrap gap-2 bg-white dark:bg-[#202c33]">
-                      {commonEmojis.map(e => (
-                          <button key={e} onClick={() => addEmoji(e)}>
-                            {e}
-                          </button>
-                      ))}
-                    </div>
-                )}
-
-                {/* Input */}
-                <div className="p-2 sm:p-3 flex gap-2 items-center bg-[#f0f2f5] dark:bg-[#202c33]">
-
-                  <button onClick={() => setShowEmojiPicker(!showEmojiPicker)}>
-                    😊
-                  </button>
-
-                  <input
-                      value={text}
-                      onChange={(e) => handleTypingChange(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-                      className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-[#2a3942] text-gray-800 dark:text-white focus:outline-none"
-                      placeholder="Type a message"
-                  />
-
-                  <button
-                      onClick={sendMessage}
-                      disabled={!text.trim()}
-                      className="bg-green-500 text-white px-3 py-2 rounded-lg"
-                  >
-                    Send
-                  </button>
-
-                </div>
-              </>
-          ) : (
-              <div className="flex-1 flex items-center justify-center text-gray-500">
-                Select a contact to chat
               </div>
-          )}
 
-        </div>
+              <button
+                onClick={() => navigate(`/profile/${selectedUser.id}`)}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-white/80 dark:bg-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition"
+              >
+                View Profile
+              </button>
+            </div>
+
+            {/* Messages Area */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2 bg-[#efeae2] dark:bg-[#0b141a]">
+              {filteredMessages.map((msg, i) => {
+                const isMine = Number(msg.senderId) === Number(senderId);
+                const currentLabel = getDateLabel(msg.timestamp);
+                const prevLabel = i > 0 ? getDateLabel(filteredMessages[i - 1].timestamp) : null;
+                const showDatePill = currentLabel && currentLabel !== prevLabel;
+
+                return (
+                  <div key={msg.id || i}>
+                    {showDatePill && (
+                      <div className="flex justify-center my-3">
+                        <span className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-[#182229] text-slate-600 dark:text-slate-300 shadow-sm">
+                          {currentLabel}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
+                      <div
+                        className={`px-3 py-1.5 max-w-[85%] sm:max-w-[70%] text-sm rounded-xl shadow-sm ${
+                          isMine
+                            ? "bg-[#d9fdd3] text-slate-900 dark:bg-[#005c4b] dark:text-white rounded-tr-sm"
+                            : "bg-white dark:bg-[#202c33] text-slate-900 dark:text-slate-100 rounded-tl-sm"
+                        }`}
+                      >
+                        <div className="whitespace-pre-wrap break-words leading-relaxed">
+                          {msg.content}
+                          <span className="inline-flex items-center gap-1 ml-2 float-right translate-y-1 text-[10px] text-slate-500 dark:text-slate-300/80 select-none">
+                            <span>{formatMessageTime(msg.timestamp)}</span>
+                            {renderTicks(msg)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Emoji Picker */}
+            {showEmojiPicker && (
+              <div className="p-2.5 flex flex-wrap gap-2 bg-white dark:bg-[#202c33] border-t border-slate-200 dark:border-slate-700">
+                {commonEmojis.map((e) => (
+                  <button
+                    key={e}
+                    onClick={() => addEmoji(e)}
+                    className="text-xl hover:scale-125 transition p-1"
+                  >
+                    {e}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Input Bar */}
+            <div className="p-2.5 sm:p-3 flex gap-2 items-center bg-[#f0f2f5] dark:bg-[#202c33] border-t border-slate-200 dark:border-slate-700/70">
+              <button
+                onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                className="text-xl p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+                aria-label="Toggle emoji picker"
+              >
+                😊
+              </button>
+
+              <input
+                value={text}
+                onChange={(e) => handleTypingChange(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && sendMessage()}
+                className="flex-1 px-4 py-2.5 rounded-full bg-white dark:bg-[#2a3942] text-sm text-slate-900 dark:text-white focus:outline-none"
+                placeholder="Type a message..."
+              />
+
+              <button
+                onClick={sendMessage}
+                disabled={!text.trim()}
+                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-sm font-semibold px-4 py-2.5 rounded-full transition"
+              >
+                Send
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-6 bg-[#efeae2] dark:bg-[#0b141a]">
+            <div className="w-16 h-16 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-3xl mb-3">
+              💬
+            </div>
+            <h3 className="text-lg font-bold text-slate-800 dark:text-white">Nexora Messages</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+              Select any developer from the left to start a real-time chat with read receipts and typing indicators.
+            </p>
+          </div>
+        )}
       </div>
+    </div>
   );
 }
 

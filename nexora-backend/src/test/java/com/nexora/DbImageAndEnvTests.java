@@ -155,4 +155,54 @@ class DbImageAndEnvTests {
                 .andExpect(content().contentType(MediaType.IMAGE_PNG))
                 .andExpect(content().bytes(avatarBytes));
     }
+
+    @Test
+    void adminIsExcludedFromDevelopersAndChatUsers() throws Exception {
+        long ts = System.currentTimeMillis();
+        User viewer = userRepository.save(User.builder()
+                .name("ViewerDev")
+                .email("viewer-" + ts + "@nexora.local")
+                .password(passwordEncoder.encode("secret"))
+                .role(Role.USER)
+                .isActive(true)
+                .build());
+
+        User newDev = userRepository.save(User.builder()
+                .name("FreshDev-" + ts)
+                .email("fresh-" + ts + "@nexora.local")
+                .password(passwordEncoder.encode("secret"))
+                .role(Role.USER)
+                .isActive(true)
+                .build());
+
+        User adminUser = userRepository.save(User.builder()
+                .name("HiddenAdmin-" + ts)
+                .email("hidden-admin-" + ts + "@nexora.local")
+                .password(passwordEncoder.encode("secret"))
+                .role(Role.ADMIN)
+                .isActive(true)
+                .build());
+
+        String token = jwtUtil.generateToken(viewer);
+
+        String directoryJson = mockMvc.perform(get("/api/users/" + viewer.getId() + "/developers")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertTrue(directoryJson.contains(newDev.getName()));
+        assertFalse(directoryJson.contains(adminUser.getName()));
+
+        String allUsersJson = mockMvc.perform(get("/api/users/all")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertTrue(allUsersJson.contains(newDev.getName()));
+        assertFalse(allUsersJson.contains(adminUser.getName()));
+    }
 }

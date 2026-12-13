@@ -106,7 +106,7 @@ public class UserProfileController {
         }
         return ResponseEntity.ok()
                 .contentType(mediaType)
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
+                .cacheControl(CacheControl.noCache().mustRevalidate())
                 .body(user.getImageData());
     }
 
@@ -141,6 +141,15 @@ public class UserProfileController {
 
         return ResponseEntity.ok(
                 userService.getSuggestedDevelopers(userId)
+        );
+    }
+
+    @GetMapping("/{userId}/developers")
+    public ResponseEntity<List<SuggestedUserResponse>> getDeveloperDirectory(
+            @PathVariable Long userId) {
+
+        return ResponseEntity.ok(
+                userService.getDeveloperDirectory(userId)
         );
     }
 

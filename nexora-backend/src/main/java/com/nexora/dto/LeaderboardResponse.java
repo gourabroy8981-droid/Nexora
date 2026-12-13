@@ -12,4 +12,9 @@ public class LeaderboardResponse {
     private String name;
     private int devScore;
     private String badge;
+    private String profileImage;
+
+    public LeaderboardResponse(int rank, Long id, String name, int devScore, String badge) {
+        this(rank, id, name, devScore, badge, null);
+    }
 }

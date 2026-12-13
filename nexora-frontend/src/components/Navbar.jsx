@@ -119,7 +119,12 @@ function Navbar({ children }) {
         .catch(() => {});
     };
     window.addEventListener("notificationsUpdated", refreshCount);
-    return () => window.removeEventListener("notificationsUpdated", refreshCount);
+    const refreshProfile = () => loadNavbarData();
+    window.addEventListener("profileUpdated", refreshProfile);
+    return () => {
+      window.removeEventListener("notificationsUpdated", refreshCount);
+      window.removeEventListener("profileUpdated", refreshProfile);
+    };
   }, []);
 
   useEffect(() => {

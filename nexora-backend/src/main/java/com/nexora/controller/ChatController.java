@@ -52,7 +52,10 @@ public class ChatController {
         Map<Long, Map<String, Object>> summary = new HashMap<>();
         List<User> others = userRepository.findAll()
                 .stream()
-                .filter(u -> u.isActive() && !u.isDeleted() && !u.getId().equals(currentUser.getId()))
+                .filter(u -> u.isActive()
+                        && !u.isDeleted()
+                        && u.getRole() != com.nexora.entity.Role.ADMIN
+                        && !u.getId().equals(currentUser.getId()))
                 .toList();
 
         for (User other : others) {

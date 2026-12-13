@@ -17,4 +17,5 @@ public class UserResponse {
     private String badge;
     private boolean active;
     private boolean locked;
+    private String profileImage;
 }

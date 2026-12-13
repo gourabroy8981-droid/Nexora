@@ -321,12 +321,23 @@ function ProjectFeed() {
                   ))}
                 </div>
 
-                <div className="mt-3 sm:mt-4 text-xs sm:text-sm">
-                  <span className="font-semibold text-gray-700 dark:text-white">Owner:</span>{" "}
-                  <span
-                    className="text-cyan-500 cursor-pointer hover:underline"
-                    onClick={() => navigate(`/profile/${project.ownerId}`)}
-                  >
+                <div
+                  onClick={() => navigate(`/profile/${project.ownerId}`)}
+                  className="mt-3 sm:mt-4 inline-flex items-center gap-2 text-xs sm:text-sm cursor-pointer group"
+                >
+                  {resolveImageUrl(project.ownerProfileImage) ? (
+                    <img
+                      src={resolveImageUrl(project.ownerProfileImage)}
+                      alt={project.ownerName}
+                      className="w-6 h-6 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-6 h-6 rounded-full bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                      {project.ownerName?.charAt(0)?.toUpperCase()}
+                    </div>
+                  )}
+                  <span className="font-semibold text-gray-700 dark:text-slate-300">By</span>
+                  <span className="text-cyan-600 dark:text-cyan-400 font-semibold group-hover:underline">
                     {project.ownerName}
                   </span>
                 </div>
