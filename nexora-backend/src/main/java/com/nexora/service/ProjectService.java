@@ -302,9 +302,13 @@ public class ProjectService {
                 .findByUser_IdAndProject_Id(currentUser.getId(), project.getId())
                 .isPresent();
 
-        String imageUrl = (project.getImageData() != null && project.getImageData().length > 0)
-                ? "/api/projects/" + project.getId() + "/image"
-                : project.getImage();
+        String imageUrl = null;
+        if (project.getImageData() != null && project.getImageData().length > 0) {
+            imageUrl = "/api/projects/" + project.getId() + "/image";
+        } else if (project.getImage() != null
+                && (project.getImage().startsWith("http://") || project.getImage().startsWith("https://"))) {
+            imageUrl = project.getImage();
+        }
 
         return new ProjectResponse(
                 project.getId(),

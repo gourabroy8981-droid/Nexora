@@ -326,9 +326,13 @@ public class UserService {
         System.out.println("TARGET USER: " + userId);
         System.out.println("IS FOLLOWING: " + isFollowing);
 
-        String profileImage = (user.getImageData() != null && user.getImageData().length > 0)
-                ? "/api/users/" + user.getId() + "/image"
-                : user.getProfileImage();
+        String profileImage = null;
+        if (user.getImageData() != null && user.getImageData().length > 0) {
+            profileImage = "/api/users/" + user.getId() + "/image";
+        } else if (user.getProfileImage() != null
+                && (user.getProfileImage().startsWith("http://") || user.getProfileImage().startsWith("https://"))) {
+            profileImage = user.getProfileImage();
+        }
 
         return new ProfileResponse(
                 user.getId(),
