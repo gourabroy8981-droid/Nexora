@@ -1,0 +1,16 @@
+# Root ignores
+.idea/
+.vscode/
+*.log
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Build & Dependencies
+node_modules/
+dist/
+build/
+target/
+nexora-backend/uploads/
