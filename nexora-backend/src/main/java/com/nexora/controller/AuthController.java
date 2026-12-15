@@ -55,4 +55,26 @@ public class AuthController {
     public ResponseEntity<String> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         return ResponseEntity.ok(userService.resetPassword(request));
     }
+
+    // =========================
+    // ✉️ EMAIL VERIFICATION & GOOGLE OAUTH
+    // =========================
+    @PostMapping("/verify-email")
+    public ResponseEntity<String> verifyEmail(@RequestBody java.util.Map<String, String> body) {
+        String email = body != null ? body.get("email") : null;
+        String otp = body != null ? body.get("otp") : null;
+        return ResponseEntity.ok(userService.verifyEmail(email, otp));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<String> resendVerification(@RequestBody java.util.Map<String, String> body) {
+        String email = body != null ? body.get("email") : null;
+        return ResponseEntity.ok(userService.resendVerificationOtp(email));
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<LoginResponse> googleLogin(@RequestBody java.util.Map<String, String> body) {
+        String idToken = body != null ? body.get("idToken") : null;
+        return ResponseEntity.ok(userService.googleLogin(idToken));
+    }
 }

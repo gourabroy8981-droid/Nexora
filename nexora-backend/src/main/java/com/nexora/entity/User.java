@@ -75,6 +75,10 @@ public class User {
     @Column(nullable = false)
     private boolean isLocked = false;
 
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean emailVerified = true;
+
     // =========================
     // SOFT DELETE FLAG
     // =========================

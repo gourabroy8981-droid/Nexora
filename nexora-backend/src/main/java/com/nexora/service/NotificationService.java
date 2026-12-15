@@ -24,10 +24,15 @@ public class NotificationService {
 
     // 🔔 Create Notification (Follow, Like, etc.)
     public void createNotification(User receiver, String message) {
+        createNotification(receiver, message, null);
+    }
+
+    public void createNotification(User receiver, String message, String targetUrl) {
 
         Notification notification = Notification.builder()
                 .receiver(receiver)
                 .message(message)
+                .targetUrl(targetUrl)
                 .isRead(false)
                 .createdAt(LocalDateTime.now())
                 .build();
@@ -110,6 +115,7 @@ public class NotificationService {
         return NotificationResponse.builder()
                 .id(notification.getId())
                 .message(notification.getMessage())
+                .targetUrl(notification.getTargetUrl())
                 .read(notification.isRead())
                 .createdAt(notification.getCreatedAt())
                 .build();

@@ -343,6 +343,7 @@ function ChatPage() {
         unreadCount: 0,
       },
     }));
+    window.dispatchEvent(new Event("messagesUpdated"));
   }, [messages, selectedUser, senderId, stompClient]);
 
   useEffect(() => {

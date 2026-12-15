@@ -120,7 +120,8 @@ public class MultiplayerGameService {
 
         notificationService.createNotification(
                 receiver,
-                sender.getName() + " invited you to play " + title + "! Check Messages to join."
+                sender.getName() + " invited you to play " + title + "! Click to join.",
+                "/games/room/" + roomId
         );
 
         return room;

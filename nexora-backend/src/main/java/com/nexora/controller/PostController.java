@@ -194,7 +194,8 @@ public class PostController {
             if (!post.getAuthor().getId().equals(currentUser.getId())) {
                 notificationService.createNotification(
                         post.getAuthor(),
-                        currentUser.getName() + " liked your post."
+                        currentUser.getName() + " liked your post.",
+                        "/posts#post-" + post.getId()
                 );
             }
         }
@@ -246,7 +247,8 @@ public class PostController {
         if (!post.getAuthor().getId().equals(currentUser.getId())) {
             notificationService.createNotification(
                     post.getAuthor(),
-                    currentUser.getName() + " commented on your post."
+                    currentUser.getName() + " commented on your post.",
+                    "/posts#post-" + post.getId()
             );
         }
 

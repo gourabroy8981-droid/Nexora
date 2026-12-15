@@ -99,12 +99,12 @@ class Phase4FeaturesTests {
         mockMvc.perform(get("/api/notifications/unread-count")
                         .header("Authorization", "Bearer " + receiverToken))
                 .andExpect(status().isOk())
-                .andExpect(content().string("1"));
+                .andExpect(content().string("0"));
 
-        mockMvc.perform(get("/api/notifications")
+        mockMvc.perform(get("/api/chat/summary")
                         .header("Authorization", "Bearer " + receiverToken))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("ChatSender sent you a message: \\\"Hello from chat notification test!\\\"")));
+                .andExpect(jsonPath("$." + sender.getId() + ".unreadCount").value(1));
     }
 
     @Test

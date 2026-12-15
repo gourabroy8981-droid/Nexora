@@ -21,7 +21,32 @@ function Notifications() {
     }
   };
 
-  const markAsRead = async (id) => {
+  const inferRoute = (message = "") => {
+    const m = message.toLowerCase();
+    if (m.includes("party")) return "/games?tab=party";
+    if (m.includes("invited you to play") || m.includes("challenged you")) return "/chat";
+    if (m.includes("post")) return "/posts";
+    if (m.includes("project")) return "/projects";
+    if (m.includes("followed")) return "/suggested";
+    if (m.includes("message")) return "/chat";
+    return "/dashboard";
+  };
+
+  const handleNotificationClick = async (notification) => {
+    if (!notification.read) {
+      try {
+        await API.put(`/notifications/${notification.id}/read`);
+        window.dispatchEvent(new Event("notificationsUpdated"));
+      } catch {
+        // ignore
+      }
+    }
+    const target = notification.targetUrl || inferRoute(notification.message);
+    navigate(target);
+  };
+
+  const markAsRead = async (e, id) => {
+    e.stopPropagation();
     try {
       await API.put(`/notifications/${id}/read`);
       await fetchNotifications();
@@ -74,8 +99,9 @@ function Notifications() {
 
                     <div
                         key={notification.id}
-                        className={`p-3 sm:p-4 md:p-5 rounded-xl shadow-md transition
-                ${notification.read ? "bg-white dark:bg-[#111827]" : "bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800"}`}
+                        onClick={() => handleNotificationClick(notification)}
+                        className={`p-3 sm:p-4 md:p-5 rounded-xl shadow-md transition cursor-pointer hover:border-indigo-400
+                ${notification.read ? "bg-white dark:bg-[#111827] border border-transparent" : "bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800"}`}
                     >
                       <p className="text-sm sm:text-base text-slate-800 dark:text-gray-100">
                         {notification.message}
@@ -84,12 +110,12 @@ function Notifications() {
                       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mt-3">
 
                 <span className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                  {new Date(notification.createdAt).toLocaleString()}
+                  {new Date(notification.createdAt).toLocaleString()} • <span className="text-indigo-500 font-medium">Open →</span>
                 </span>
 
                         {!notification.read && (
                             <button
-                                onClick={() => markAsRead(notification.id)}
+                                onClick={(e) => markAsRead(e, notification.id)}
                                 className="text-xs sm:text-sm bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700 w-fit"
                             >
                               Mark as read

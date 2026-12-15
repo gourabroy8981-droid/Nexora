@@ -18,6 +18,8 @@ public class Notification {
 
     private String message;
 
+    private String targetUrl;
+
     @Builder.Default
     private boolean isRead = false;
 

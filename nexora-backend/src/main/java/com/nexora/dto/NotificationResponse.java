@@ -15,6 +15,7 @@ public class NotificationResponse {
 
     private Long id;
     private String message;
+    private String targetUrl;
     private boolean read;
     private LocalDateTime createdAt;
 }

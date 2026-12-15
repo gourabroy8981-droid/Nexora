@@ -13,21 +13,29 @@ import com.nexora.config.JwtUtil;
 
 import lombok.RequiredArgsConstructor;
 
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -45,11 +53,65 @@ public class UserService {
     private final ActivityService activityService;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
 
+    @Value("${app.google.client-id:}")
+    private String googleClientId;
+
+    @Value("${spring.mail.host:}")
+    private String mailHost;
+
+    @Value("${spring.mail.username:}")
+    private String mailUsername;
+
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
 
+    private String buildNexoraOtpHtml(String heading, String intro, String otp) {
+        return """
+                <div style="margin:0;padding:24px;background:#090d16;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
+                  <div style="max-width:480px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:16px;overflow:hidden;">
+                    <div style="background:linear-gradient(135deg,#4f46e5,#7c3aed,#06b6d4);padding:20px 24px;text-align:center;">
+                      <div style="display:inline-block;width:36px;height:36px;line-height:36px;border-radius:10px;background:rgba(255,255,255,0.18);color:#ffffff;font-weight:900;font-size:20px;vertical-align:middle;margin-right:8px;">N</div>
+                      <span style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:0.3px;vertical-align:middle;">Nexora</span>
+                    </div>
+                    <div style="padding:28px 24px;color:#e2e8f0;text-align:center;">
+                      <h2 style="margin:0 0 8px;font-size:20px;color:#ffffff;">%s</h2>
+                      <p style="margin:0 0 22px;font-size:14px;line-height:1.5;color:#94a3b8;">%s</p>
+                      <div style="display:inline-block;padding:14px 28px;background:#0f172a;border:1px solid #4f46e5;border-radius:12px;font-size:30px;font-weight:900;letter-spacing:8px;color:#38bdf8;">%s</div>
+                      <p style="margin:22px 0 0;font-size:12px;color:#64748b;">This OTP expires in <strong>10 minutes</strong>. Do not share it with anyone.</p>
+                    </div>
+                    <div style="padding:14px 24px;background:#0b1120;border-top:1px solid #1f2937;text-align:center;font-size:11px;color:#64748b;">
+                      © 2026 Nexora • Developer Social Universe
+                    </div>
+                  </div>
+                </div>
+                """.formatted(heading, intro, otp);
+    }
+
+    private void sendOtpMail(String toEmail, String subject, String text, String devLabel, String otp) {
+        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
+        if (mailSender != null && mailHost != null && !mailHost.isBlank()
+                && mailUsername != null && !mailUsername.isBlank()) {
+            try {
+                MimeMessage mime = mailSender.createMimeMessage();
+                MimeMessageHelper helper = new MimeMessageHelper(mime, "UTF-8");
+                helper.setFrom(mailUsername, "Nexora");
+                helper.setTo(toEmail);
+                helper.setSubject(subject);
+                String heading = subject.toLowerCase().contains("reset")
+                        ? "Reset Your Password"
+                        : "Verify Your Email";
+                helper.setText(buildNexoraOtpHtml(heading, text.replace("\n", "<br/>"), otp), true);
+                mailSender.send(mime);
+                return;
+            } catch (Exception e) {
+                System.out.println("Mail send failed, fallback OTP log for " + toEmail + ": " + otp + " (" + e.getMessage() + ")");
+                return;
+            }
+        }
+        System.out.println("[" + devLabel + "] OTP for " + toEmail + ": " + otp);
+    }
 
     // =========================
-    // Register User
+    // Register User (with Email OTP Verification)
     // =========================
     public String register(RegisterRequest request) {
 
@@ -57,6 +119,7 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered!");
         }
 
+        String otp = String.format("%06d", new SecureRandom().nextInt(1_000_000));
         User user = User.builder()
                 .name(request.getName())
                 .email(request.getEmail())
@@ -64,13 +127,85 @@ public class UserService {
                 .role(Role.USER)
                 .isActive(true)
                 .isLocked(false)
+                .emailVerified(false)
                 .deleted(false)
                 .devScore(0)
+                .otp(otp)
+                .otpExpiry(LocalDateTime.now().plusMinutes(10))
                 .build();
 
         userRepository.save(user);
+        otpFailedAttempts.remove(user.getEmail().toLowerCase());
 
-        return "User registered successfully!";
+        sendOtpMail(
+                user.getEmail(),
+                "Nexora Email Verification OTP",
+                "Welcome to Nexora!\nYour email verification OTP is: " + otp + "\nThis OTP expires in 10 minutes.",
+                "DEV VERIFY OTP",
+                otp
+        );
+
+        return "Registration successful! Please verify the OTP sent to your email.";
+    }
+
+    public String verifyEmail(String email, String otp) {
+        if (email == null || email.isBlank() || otp == null || otp.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email and OTP are required");
+        }
+        User user = userRepository.findByEmail(email.trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        if (user.isEmailVerified()) {
+            return "Email already verified!";
+        }
+        if (user.getOtpExpiry() == null || user.getOtpExpiry().isBefore(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Verification OTP has expired");
+        }
+        String key = user.getEmail().toLowerCase();
+        if (user.getOtp() == null || !user.getOtp().equals(otp.trim())) {
+            int attempts = otpFailedAttempts.merge(key, 1, Integer::sum);
+            if (attempts >= 5) {
+                user.setOtp(null);
+                user.setOtpExpiry(null);
+                userRepository.save(user);
+                otpFailedAttempts.remove(key);
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many invalid OTP attempts. Please resend OTP.");
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid verification OTP");
+        }
+
+        otpFailedAttempts.remove(key);
+        user.setEmailVerified(true);
+        user.setOtp(null);
+        user.setOtpExpiry(null);
+        userRepository.save(user);
+        return "Email verified successfully! You can now login.";
+    }
+
+    public String resendVerificationOtp(String email) {
+        if (email == null || email.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");
+        }
+        User user = userRepository.findByEmail(email.trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
+
+        if (user.isEmailVerified()) {
+            return "Email is already verified!";
+        }
+        String otp = String.format("%06d", new SecureRandom().nextInt(1_000_000));
+        user.setOtp(otp);
+        user.setOtpExpiry(LocalDateTime.now().plusMinutes(10));
+        otpFailedAttempts.remove(user.getEmail().toLowerCase());
+        userRepository.save(user);
+
+        sendOtpMail(
+                user.getEmail(),
+                "Nexora Email Verification OTP",
+                "Your email verification OTP is: " + otp + "\nThis OTP expires in 10 minutes.",
+                "DEV VERIFY OTP",
+                otp
+        );
+        return "Verification OTP sent to your email!";
     }
 
     // =========================
@@ -97,9 +232,93 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
 
+        if (!user.isEmailVerified()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Please verify your email with the OTP sent to your inbox.");
+        }
+
         String token = jwtUtil.generateToken(user);
 
         return new LoginResponse(token, user.getId());
+    }
+
+    // =========================
+    // 🌐 GOOGLE OAUTH LOGIN
+    // =========================
+    public LoginResponse googleLogin(String idToken) {
+        if (idToken == null || idToken.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google ID token is required");
+        }
+        try {
+            String url = "https://oauth2.googleapis.com/tokeninfo?id_token="
+                    + URLEncoder.encode(idToken.trim(), StandardCharsets.UTF_8);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> info = new RestTemplate().getForObject(url, Map.class);
+
+            if (info == null) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Google token");
+            }
+            boolean verified = "true".equalsIgnoreCase(String.valueOf(info.get("email_verified")));
+            String email = info.get("email") != null ? String.valueOf(info.get("email")) : "";
+            String name = info.get("name") != null ? String.valueOf(info.get("name")) : "Nexora Developer";
+            String picture = info.get("picture") != null ? String.valueOf(info.get("picture")) : "";
+            String aud = info.get("aud") != null ? String.valueOf(info.get("aud")) : "";
+
+            if (!verified || email.isBlank()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google account email is not verified");
+            }
+            if (googleClientId != null && !googleClientId.isBlank() && !googleClientId.equals(aud)) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google token audience mismatch");
+            }
+
+            User user = userRepository.findByEmail(email).orElseGet(() -> userRepository.save(User.builder()
+                    .name(name)
+                    .email(email)
+                    .password(passwordEncoder.encode(UUID.randomUUID().toString()))
+                    .profileImage(picture.isBlank() ? null : picture)
+                    .role(Role.USER)
+                    .isActive(true)
+                    .isLocked(false)
+                    .emailVerified(true)
+                    .deleted(false)
+                    .devScore(0)
+                    .build()));
+
+            if (user.isDeleted() || !user.isActive() || user.isLocked()) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is inactive, locked, or deleted");
+            }
+            boolean changed = false;
+            if (!user.isEmailVerified()) {
+                user.setEmailVerified(true);
+                changed = true;
+            }
+            if ((user.getImageData() == null || user.getImageData().length == 0) && !picture.isBlank()) {
+                try {
+                    ResponseEntity<byte[]> picRes = new RestTemplate().getForEntity(picture, byte[].class);
+                    byte[] bytes = picRes.getBody();
+                    if (bytes != null && bytes.length > 0 && bytes.length <= MAX_IMAGE_BYTES) {
+                        user.setImageData(bytes);
+                        user.setImageContentType(
+                                picRes.getHeaders().getContentType() != null
+                                        ? picRes.getHeaders().getContentType().toString()
+                                        : "image/jpeg"
+                        );
+                        user.setProfileImage("/api/users/" + user.getId() + "/image");
+                        changed = true;
+                    }
+                } catch (Exception ignored) {
+                    // keep URL fallback if avatar fetch fails
+                }
+            }
+            if (changed) {
+                userRepository.save(user);
+            }
+
+            return new LoginResponse(jwtUtil.generateToken(user), user.getId());
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google sign-in verification failed");
+        }
     }
 
     // =========================
@@ -145,38 +364,44 @@ public class UserService {
         String otp = String.format("%06d", new SecureRandom().nextInt(1_000_000));
         user.setOtp(otp);
         user.setOtpExpiry(LocalDateTime.now().plusMinutes(10));
+        otpFailedAttempts.remove(user.getEmail().toLowerCase());
         userRepository.save(user);
 
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender != null) {
-            try {
-                SimpleMailMessage msg = new SimpleMailMessage();
-                msg.setTo(user.getEmail());
-                msg.setSubject("Nexora Password Reset OTP");
-                msg.setText("Your password reset OTP is: " + otp + "\nThis OTP expires in 10 minutes.");
-                mailSender.send(msg);
-            } catch (Exception e) {
-                System.out.println("Mail send failed, fallback OTP log for " + user.getEmail() + ": " + otp);
-            }
-        } else {
-            System.out.println("[DEV OTP] Password reset OTP for " + user.getEmail() + ": " + otp);
-        }
+        sendOtpMail(
+                user.getEmail(),
+                "Nexora Password Reset OTP",
+                "Your password reset OTP is: " + otp + "\nThis OTP expires in 10 minutes.",
+                "DEV OTP",
+                otp
+        );
 
         return "OTP sent to your email!";
     }
+
+    private final java.util.concurrent.ConcurrentHashMap<String, Integer> otpFailedAttempts = new java.util.concurrent.ConcurrentHashMap<>();
 
     public String resetPassword(ResetPasswordRequest request) {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with this email"));
 
-        if (user.getOtp() == null || !user.getOtp().equals(request.getOtp().trim())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid OTP");
-        }
-
         if (user.getOtpExpiry() == null || user.getOtpExpiry().isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "OTP has expired");
         }
 
+        String key = user.getEmail().toLowerCase();
+        if (user.getOtp() == null || !user.getOtp().equals(request.getOtp().trim())) {
+            int attempts = otpFailedAttempts.merge(key, 1, Integer::sum);
+            if (attempts >= 5) {
+                user.setOtp(null);
+                user.setOtpExpiry(null);
+                userRepository.save(user);
+                otpFailedAttempts.remove(key);
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many invalid OTP attempts. Please request a new OTP.");
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid OTP");
+        }
+
+        otpFailedAttempts.remove(key);
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         user.setOtp(null);
         user.setOtpExpiry(null);
@@ -231,7 +456,8 @@ public class UserService {
 
         notificationService.createNotification(
                 following,
-                follower.getName() + " started following you."
+                follower.getName() + " started following you.",
+                "/profile/" + follower.getId()
         );
 
         return "User followed successfully!";
@@ -357,6 +583,8 @@ public class UserService {
             profileImage = user.getProfileImage();
         }
 
+        boolean isSelf = currentUser != null && currentUser.getId().equals(user.getId());
+
         return new ProfileResponse(
                 user.getId(),
                 user.getName(),
@@ -370,7 +598,7 @@ public class UserService {
                 following,
                 projectCount,
                 totalLikes,
-                user.getMobile(),
+                isSelf ? user.getMobile() : null,
                 profileImage,
                 isFollowing // ✅ ADD THIS
         );
@@ -378,6 +606,12 @@ public class UserService {
     }
 
     public ProfileResponse getUserProfileByEmail(String email) {
+        String currentEmail = SecurityContextHolder.getContext().getAuthentication().getName();
+        User currentUser = userRepository.findByEmail(currentEmail).orElse(null);
+        boolean isAdmin = currentUser != null && currentUser.getRole() == Role.ADMIN;
+        if (!isAdmin && !currentEmail.equalsIgnoreCase(email)) {
+            throw new AccessDeniedException("You can only view your own profile by email");
+        }
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));

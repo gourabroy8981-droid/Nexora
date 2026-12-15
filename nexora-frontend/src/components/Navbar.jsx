@@ -118,6 +118,7 @@ function getPageTitle(pathname) {
 function Navbar({ children }) {
   const [userProfile, setUserProfile] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadMsgCount, setUnreadMsgCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const { isStandalone, showGuide, setShowGuide, triggerInstall } = usePwaInstall();
@@ -132,6 +133,19 @@ function Navbar({ children }) {
     loadNavbarData();
   }, [location.pathname, token]);
 
+  const refreshMsgCount = () => {
+    if (!localStorage.getItem("token")) return;
+    API.get("/chat/summary")
+      .then((res) => {
+        const total = Object.values(res.data || {}).reduce(
+          (sum, item) => sum + (item?.unreadCount || 0),
+          0
+        );
+        setUnreadMsgCount(total);
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     const refreshCount = () => {
       if (!localStorage.getItem("token")) return;
@@ -140,10 +154,12 @@ function Navbar({ children }) {
         .catch(() => {});
     };
     window.addEventListener("notificationsUpdated", refreshCount);
+    window.addEventListener("messagesUpdated", refreshMsgCount);
     const refreshProfile = () => loadNavbarData();
     window.addEventListener("profileUpdated", refreshProfile);
     return () => {
       window.removeEventListener("notificationsUpdated", refreshCount);
+      window.removeEventListener("messagesUpdated", refreshMsgCount);
       window.removeEventListener("profileUpdated", refreshProfile);
     };
   }, []);
@@ -156,6 +172,16 @@ function Navbar({ children }) {
       onConnect: () => {
         client.subscribe(`/topic/notifications/${userId}`, () => {
           setUnreadCount((prev) => prev + 1);
+        });
+        client.subscribe(`/topic/private/${userId}`, (frame) => {
+          try {
+            const msg = JSON.parse(frame.body);
+            if (msg.senderId !== userId) {
+              setUnreadMsgCount((prev) => prev + 1);
+            }
+          } catch {
+            // ignore
+          }
         });
       },
     });
@@ -176,19 +202,26 @@ function Navbar({ children }) {
       if (!currentToken) {
         setUserProfile(null);
         setUnreadCount(0);
+        setUnreadMsgCount(0);
         return;
       }
 
       const decoded = jwtDecode(currentToken);
       const email = decoded.sub;
 
-      const [res, notif] = await Promise.all([
+      const [res, notif, chatSum] = await Promise.all([
         API.get("/users/email/" + email),
         API.get("/notifications/unread-count"),
+        API.get("/chat/summary").catch(() => ({ data: {} })),
       ]);
 
       setUserProfile(res.data);
       setUnreadCount(notif.data);
+      const totalMsgs = Object.values(chatSum.data || {}).reduce(
+        (sum, item) => sum + (item?.unreadCount || 0),
+        0
+      );
+      setUnreadMsgCount(totalMsgs);
     } catch (err) {
       console.log("Navbar error:", err);
     }
@@ -219,7 +252,7 @@ function Navbar({ children }) {
       items: [
         { label: "Developers", path: "/suggested", icon: "developers" },
         { label: "Leaderboard", path: "/leaderboard", icon: "leaderboard" },
-        { label: "Messages", path: "/chat", icon: "chat", matchPrefix: "/chat" },
+        { label: "Messages", path: "/chat", icon: "chat", matchPrefix: "/chat", badge: unreadMsgCount },
       ],
     },
     {
@@ -468,7 +501,7 @@ function Navbar({ children }) {
             { label: "Projects", path: "/projects", icon: "projects" },
             { label: "Posts", path: "/posts", icon: "posts" },
             { label: "Games", path: "/games", icon: "games", matchPrefix: "/games" },
-            { label: "Chat", path: "/chat", icon: "chat", matchPrefix: "/chat" },
+            { label: "Chat", path: "/chat", icon: "chat", matchPrefix: "/chat", badge: unreadMsgCount },
             ...(userId
               ? [{ label: "Profile", path: `/profile/${userId}`, icon: "profile", matchPrefix: "/profile" }]
               : [{ label: "Home", path: "/dashboard", icon: "dashboard" }]),
@@ -478,13 +511,18 @@ function Navbar({ children }) {
               <button
                 key={item.path}
                 onClick={() => navigate(item.path)}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition touch-manipulation ${
+                className={`relative flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition touch-manipulation ${
                   active
                     ? "text-indigo-600 dark:text-indigo-400"
                     : "text-slate-500 dark:text-slate-400"
                 }`}
               >
                 <NavIcon name={item.icon} />
+                {item.badge > 0 && (
+                  <span className="absolute top-0 right-1.5 bg-red-500 text-white text-[9px] font-bold px-1 rounded-full leading-tight">
+                    {item.badge}
+                  </span>
+                )}
                 <span>{item.label}</span>
               </button>
             );

@@ -156,15 +156,6 @@ public class ChatController {
 
         messagingTemplate.convertAndSend("/topic/private/" + receiver.getId(), response);
         messagingTemplate.convertAndSend("/topic/private/" + sender.getId(), response);
-
-        if (!sender.getId().equals(receiver.getId())) {
-            String raw = saved.getContent() != null ? saved.getContent().trim() : "";
-            String preview = raw.length() > 60 ? raw.substring(0, 60) + "..." : raw;
-            notificationService.createNotification(
-                    receiver,
-                    sender.getName() + " sent you a message: \"" + preview + "\""
-            );
-        }
     }
 
     // =========================

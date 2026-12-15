@@ -27,6 +27,9 @@ const API = axios.create({
 const PUBLIC_ROUTES = [
   "/auth/login",
   "/auth/register",
+  "/auth/verify-email",
+  "/auth/resend-verification",
+  "/auth/google",
   "/auth/admin-login",
   "/auth/forgot-password",
   "/auth/reset-password",

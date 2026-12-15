@@ -4,11 +4,14 @@ import { useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext";
 import { ThemeContext } from "../context/ThemeContext";
 import NexoraLogo from "../components/NexoraLogo";
+import GoogleSignInButton from "../components/GoogleSignInButton";
 
 function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [needsVerify, setNeedsVerify] = useState(false);
+  const [otp, setOtp] = useState("");
 
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -36,12 +39,27 @@ function Login() {
 
       navigate("/dashboard");
     } catch (error) {
-      const msg = error.response?.data;
-      if (error.response?.status === 401 || error.response?.status === 403) {
+      const msg = error.response?.data?.message || error.response?.data || "";
+      if (typeof msg === "string" && msg.toLowerCase().includes("verify your email")) {
+        setNeedsVerify(true);
+        showToast(msg, "info");
+      } else if (error.response?.status === 401 || error.response?.status === 403) {
         showToast(msg || "Invalid email or password ❌", "error");
       } else {
         showToast("Login failed ❌", "error");
       }
+    }
+  };
+
+  const handleVerifyInline = async (e) => {
+    e.preventDefault();
+    try {
+      await API.post("/auth/verify-email", { email, otp });
+      showToast("Email verified! Now click Sign in.", "success");
+      setNeedsVerify(false);
+      setOtp("");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Invalid or expired OTP", "error");
     }
   };
 
@@ -130,6 +148,53 @@ function Login() {
                 Sign in
               </button>
             </form>
+
+            {needsVerify && (
+              <form
+                onSubmit={handleVerifyInline}
+                className="mt-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/30 space-y-2.5"
+              >
+                <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
+                  Email not verified yet. Enter your 6-digit OTP:
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="OTP"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value)}
+                    required
+                    className="input-style text-center font-bold tracking-widest text-sm py-2"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold shrink-0"
+                  >
+                    Verify
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    API.post("/auth/resend-verification", { email })
+                      .then(() => showToast("OTP resent!", "success"))
+                      .catch(() => showToast("Failed to resend OTP", "error"))
+                  }
+                  className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Resend verification OTP
+                </button>
+              </form>
+            )}
+
+            <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+              <span>OR</span>
+              <div className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+            </div>
+
+            <GoogleSignInButton />
 
             <div className="mt-6 text-xs sm:text-sm text-center text-slate-500 dark:text-slate-400">
               Don’t have an account?{" "}

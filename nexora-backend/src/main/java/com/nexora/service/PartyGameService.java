@@ -128,7 +128,8 @@ public class PartyGameService {
 
                 notificationService.createNotification(
                         receiver,
-                        host.getName() + " invited you to a " + title + " party! Check Messages to join."
+                        host.getName() + " invited you to a " + title + " party! Click to join.",
+                        "/games/party-room/" + roomId
                 );
             }
         }
