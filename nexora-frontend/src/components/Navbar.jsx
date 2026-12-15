@@ -6,6 +6,7 @@ import { Client } from "@stomp/stompjs";
 import API, { resolveImageUrl } from "../services/api";
 import { ThemeContext } from "../context/ThemeContext";
 import NexoraLogo from "./NexoraLogo";
+import { InstallAppModal, usePwaInstall } from "./InstallAppModal";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "http://localhost:8080/ws";
 
@@ -69,6 +70,23 @@ function NavIcon({ name }) {
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
       );
+    case "games":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="2" y="6" width="20" height="12" rx="4" />
+          <path d="M6 12h4M8 10v4" />
+          <circle cx="15.5" cy="11" r="1" fill="currentColor" stroke="none" />
+          <circle cx="17.5" cy="13" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case "posts":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <path d="m21 15-5-5L5 21" />
+        </svg>
+      );
     case "profile":
     default:
       return (
@@ -83,12 +101,14 @@ function NavIcon({ name }) {
 function getPageTitle(pathname) {
   if (pathname === "/dashboard") return "Dashboard";
   if (pathname === "/projects") return "Project Feed";
+  if (pathname === "/posts") return "Posts & Reels";
   if (pathname.startsWith("/projects/")) return "Project Details";
   if (pathname === "/create-project") return "Create Project";
   if (pathname.startsWith("/edit-project")) return "Edit Project";
   if (pathname === "/leaderboard") return "Leaderboard";
   if (pathname === "/activity") return "Activity Feed";
   if (pathname === "/suggested") return "Developers";
+  if (pathname === "/games" || pathname.startsWith("/games/")) return "Dev Arcade";
   if (pathname.startsWith("/chat")) return "Messages";
   if (pathname === "/notifications") return "Notifications";
   if (pathname.startsWith("/profile")) return "Developer Profile";
@@ -100,6 +120,7 @@ function Navbar({ children }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const { isStandalone, showGuide, setShowGuide, triggerInstall } = usePwaInstall();
 
   const { darkMode, toggleTheme } = useContext(ThemeContext);
   const navigate = useNavigate();
@@ -189,7 +210,7 @@ function Navbar({ children }) {
       items: [
         { label: "Dashboard", path: "/dashboard", icon: "dashboard" },
         { label: "Projects", path: "/projects", icon: "projects" },
-        { label: "New Project", path: "/create-project", icon: "create" },
+        { label: "Posts & Reels", path: "/posts", icon: "posts" },
         { label: "Activity", path: "/activity", icon: "activity" },
       ],
     },
@@ -199,6 +220,12 @@ function Navbar({ children }) {
         { label: "Developers", path: "/suggested", icon: "developers" },
         { label: "Leaderboard", path: "/leaderboard", icon: "leaderboard" },
         { label: "Messages", path: "/chat", icon: "chat", matchPrefix: "/chat" },
+      ],
+    },
+    {
+      label: "Playground",
+      items: [
+        { label: "Games", path: "/games", icon: "games", matchPrefix: "/games" },
       ],
     },
     {
@@ -394,12 +421,16 @@ function Navbar({ children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              onClick={() => navigate("/create-project")}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
-            >
-              <span>+</span> New Project
-            </button>
+            {!isStandalone && (
+              <button
+                onClick={triggerInstall}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition"
+                title="Install Nexora Mobile App"
+              >
+                <span>📲</span>
+                <span className="hidden sm:inline">Get App</span>
+              </button>
+            )}
 
             <button
               onClick={() => navigate("/notifications")}
@@ -427,7 +458,38 @@ function Navbar({ children }) {
         </header>
 
         {/* PAGE CONTENT */}
-        <main className="flex-1 min-w-0">{children}</main>
+        <main className="flex-1 min-w-0 min-h-[calc(100dvh-64px)] pb-20 sm:pb-0">{children}</main>
+
+        <InstallAppModal open={showGuide} onClose={() => setShowGuide(false)} />
+
+        {/* MOBILE BOTTOM NAVIGATION BAR */}
+        <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0F1624]/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around">
+          {[
+            { label: "Projects", path: "/projects", icon: "projects" },
+            { label: "Posts", path: "/posts", icon: "posts" },
+            { label: "Games", path: "/games", icon: "games", matchPrefix: "/games" },
+            { label: "Chat", path: "/chat", icon: "chat", matchPrefix: "/chat" },
+            ...(userId
+              ? [{ label: "Profile", path: `/profile/${userId}`, icon: "profile", matchPrefix: "/profile" }]
+              : [{ label: "Home", path: "/dashboard", icon: "dashboard" }]),
+          ].map((item) => {
+            const active = isActiveItem(item);
+            return (
+              <button
+                key={item.path}
+                onClick={() => navigate(item.path)}
+                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition touch-manipulation ${
+                  active
+                    ? "text-indigo-600 dark:text-indigo-400"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                <NavIcon name={item.icon} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
     </div>
   );

@@ -11,6 +11,8 @@ function Profile() {
 
     const [profile, setProfile] = useState(null);
     const [projects, setProjects] = useState([]);
+    const [userPosts, setUserPosts] = useState([]);
+    const [profileTab, setProfileTab] = useState("projects");
     const [skills, setSkills] = useState([]);
     const [newSkillName, setNewSkillName] = useState("");
     const [newSkillLevel, setNewSkillLevel] = useState(3);
@@ -37,6 +39,7 @@ function Profile() {
 
     useEffect(() => {
         fetchProjects();
+        fetchUserPosts();
         fetchSkills();
     }, [currentUserId]);
 
@@ -71,6 +74,16 @@ function Profile() {
             if (!currentUserId) return;
             const response = await API.get(`/projects/user/${currentUserId}`);
             setProjects(response.data);
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    const fetchUserPosts = async () => {
+        try {
+            if (!currentUserId) return;
+            const response = await API.get(`/posts/user/${currentUserId}`);
+            setUserPosts(response.data || []);
         } catch (err) {
             console.error(err);
         }
@@ -468,55 +481,103 @@ function Profile() {
                     )}
                 </div>
 
-                {/* PROJECTS */}
+                {/* PROJECTS & POSTS TABS */}
                 <div className="bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6">
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
-                        🚀 Projects ({projects.length})
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 mb-4">
+                        <button
+                            onClick={() => setProfileTab("projects")}
+                            className={`px-4 py-1.5 rounded-xl text-sm font-bold transition ${
+                                profileTab === "projects"
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                            }`}
+                        >
+                            🚀 Projects ({projects.length})
+                        </button>
+                        <button
+                            onClick={() => setProfileTab("posts")}
+                            className={`px-4 py-1.5 rounded-xl text-sm font-bold transition ${
+                                profileTab === "posts"
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                            }`}
+                        >
+                            📸 Posts & Reels ({userPosts.length})
+                        </button>
+                    </div>
 
-                    {projects.length === 0 ? (
+                    {profileTab === "projects" ? (
+                        projects.length === 0 ? (
+                            <p className="text-center text-slate-400 text-sm py-4">
+                                No projects yet
+                            </p>
+                        ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                                {projects.map((project) => (
+                                    <div
+                                        key={project.id}
+                                        onClick={() => navigate(`/projects/${project.id}`)}
+                                        className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm hover:shadow-md cursor-pointer transition"
+                                    >
+                                        <div className="h-44 sm:h-48 bg-slate-100 dark:bg-slate-950/70 flex items-center justify-center overflow-hidden">
+                                            {project.image ? (
+                                                <img
+                                                    src={resolveImageUrl(project.image)}
+                                                    alt={project.title}
+                                                    className="w-full h-full object-contain"
+                                                />
+                                            ) : (
+                                                <div className="flex items-center justify-center h-full text-slate-400 text-sm">
+                                                    No Image
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="p-3 sm:p-4">
+                                            <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                                                {project.title}
+                                            </h4>
+                                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">
+                                                {project.description}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )
+                    ) : userPosts.length === 0 ? (
                         <p className="text-center text-slate-400 text-sm py-4">
-                            No projects yet
+                            No posts or reels yet
                         </p>
                     ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-
-                            {projects.map((project) => (
-                                <div
-                                    key={project.id}
-                                    onClick={() => navigate(`/projects/${project.id}`)}
-                                    className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm hover:shadow-md cursor-pointer transition"
-                                >
-
-                                    <div className="h-44 sm:h-48 bg-slate-100 dark:bg-slate-950/70 flex items-center justify-center overflow-hidden">
-                                        {project.image ? (
-                                            <img
-                                                src={resolveImageUrl(project.image)}
-                                                alt={project.title}
-                                                className="w-full h-full object-contain"
-                                            />
-                                        ) : (
-                                            <div className="flex items-center justify-center h-full text-slate-400 text-sm">
-                                                No Image
-                                            </div>
-                                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {userPosts.map((post) => {
+                                const src = resolveImageUrl(post.mediaUrl);
+                                return (
+                                    <div
+                                        key={post.id}
+                                        onClick={() => navigate("/posts")}
+                                        className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden cursor-pointer hover:shadow-md transition"
+                                    >
+                                        <div className="h-48 bg-slate-950 flex items-center justify-center overflow-hidden">
+                                            {src && post.mediaType === "IMAGE" ? (
+                                                <img src={src} alt={post.caption || "Post"} className="w-full h-full object-cover" />
+                                            ) : src && post.mediaType === "VIDEO" ? (
+                                                <video src={src} muted preload="metadata" className="w-full h-full object-cover" />
+                                            ) : (
+                                                <span className="text-slate-400 text-xs px-4 text-center line-clamp-3">
+                                                    {post.caption}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="p-3 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                                            <span className="truncate font-semibold">{post.caption || post.mediaType}</span>
+                                            <span className="shrink-0 ml-2">❤️ {post.likeCount || 0}</span>
+                                        </div>
                                     </div>
-
-                                    <div className="p-3 sm:p-4">
-                                        <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                                            {project.title}
-                                        </h4>
-                                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">
-                                            {project.description}
-                                        </p>
-                                    </div>
-
-                                </div>
-                            ))}
-
+                                );
+                            })}
                         </div>
                     )}
-
                 </div>
 
             </div>

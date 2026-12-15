@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { ThemeContext } from "../context/ThemeContext";
 import { motion } from "framer-motion";
 import NexoraLogo from "../components/NexoraLogo";
+import { InstallAppModal, usePwaInstall } from "../components/InstallAppModal";
 
 function Home() {
   const navigate = useNavigate();
   const { darkMode, toggleTheme } = useContext(ThemeContext);
   const [menuOpen, setMenuOpen] = useState(false);
+  const { isStandalone, showGuide, setShowGuide, triggerInstall } = usePwaInstall();
 
   return (
     <div className="min-h-screen flex flex-col relative overflow-hidden bg-gradient-to-br from-slate-50 via-indigo-50/60 to-cyan-50/70 dark:from-[#020617] dark:via-[#0b1120] dark:to-[#0f172a] text-slate-900 dark:text-white transition-colors duration-500">
@@ -120,11 +122,20 @@ function Home() {
             >
               Sign In
             </button>
+
+            {!isStandalone && (
+              <button
+                onClick={triggerInstall}
+                className="w-full sm:w-auto px-6 py-3 rounded-xl border border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20 font-semibold transition flex items-center justify-center gap-2"
+              >
+                <span>📲</span> Get Mobile App
+              </button>
+            )}
           </motion.div>
         </div>
 
         {/* FEATURES */}
-        <div className="mt-14 sm:mt-20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 px-4 sm:px-6 md:px-12 max-w-6xl mx-auto w-full">
+        <div className="mt-14 sm:mt-20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 px-4 sm:px-6 md:px-12 max-w-6xl mx-auto w-full">
           {features.map((f, i) => (
             <motion.div
               key={i}
@@ -141,8 +152,18 @@ function Home() {
 
       {/* FOOTER */}
       <footer className="relative z-10 text-center py-5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 border-t border-slate-200/60 dark:border-white/5">
-        © 2026 Nexora • Built for Developers
+        © 2026 Nexora • Developed by{" "}
+        <a
+          href="https://gourabroy.online/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+        >
+          Gourab Roy
+        </a>
       </footer>
+
+      <InstallAppModal open={showGuide} onClose={() => setShowGuide(false)} />
     </div>
   );
 }
@@ -150,7 +171,9 @@ function Home() {
 const features = [
   { icon: "💼", title: "Dev Identity", desc: "Showcase bio, skills, endorsements & GitHub links" },
   { icon: "🚀", title: "Projects", desc: "Share builds, get likes, bookmarks & replies" },
-  { icon: "💬", title: "Live Chat", desc: "Real-time messaging with typing & read receipts" },
+  { icon: "📸", title: "Posts & Reels", desc: "Share coding photos, clips & YouTube/MP4 reels" },
+  { icon: "🎮", title: "Multiplayer Arcade", desc: "Play Ludo, UNO, Carrom & Chess with friends or bots" },
+  { icon: "💬", title: "Live Chat", desc: "Real-time messaging with game invites & read receipts" },
   { icon: "🏆", title: "Leaderboard", desc: "Climb ranks with DevScore & Bronze/Silver/Gold badges" },
 ];
 

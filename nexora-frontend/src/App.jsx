@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate, useParams, useLocation } from "react-router-dom";
 
 import Home from "./pages/Home";
@@ -19,6 +20,16 @@ import EditProject from "./pages/EditProject";
 import Chat from "./components/Chat";
 import Navbar from "./components/Navbar";
 import AdminNavbar from "./components/AdminNavbar"; // ✅ ADDED
+
+const Games = lazy(() => import("./pages/Games"));
+const PostsFeed = lazy(() => import("./pages/PostsFeed"));
+const GamePlay = lazy(() => import("./pages/GamePlay"));
+const MultiplayerRoom = lazy(() => import("./pages/games/MultiplayerRoom"));
+const LocalMultiplayerGame = lazy(() => import("./pages/games/LocalMultiplayerGame"));
+const MultiplayerGameLobby = lazy(() => import("./pages/games/MultiplayerGameLobby"));
+const PartyGameLobby = lazy(() => import("./pages/games/PartyGameLobby"));
+const PartyLocalGame = lazy(() => import("./pages/games/PartyLocalGame"));
+const PartyRoom = lazy(() => import("./pages/games/PartyRoom"));
 
 // =========================
 // 🔐 USER ROUTE
@@ -137,6 +148,17 @@ function Layout() {
         />
 
         <Route
+          path="/posts"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">Loading Posts...</div>}>
+                <PostsFeed />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
           path="/projects/:projectId"
           element={
             <UserRoute>
@@ -195,6 +217,94 @@ function Layout() {
           element={
             <UserRoute>
               <ActivityFeed />
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading Dev Arcade...</div>}>
+                <Games />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/party-lobby/:slug"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading party lobby...</div>}>
+                <PartyGameLobby />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/party-local/:slug"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading party game...</div>}>
+                <PartyLocalGame />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/party/:roomId"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Joining party room...</div>}>
+                <PartyRoom />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/lobby/:slug"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading lobby...</div>}>
+                <MultiplayerGameLobby />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/local/:slug"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading game...</div>}>
+                <LocalMultiplayerGame />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/multi/:roomId"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Joining multiplayer room...</div>}>
+                <MultiplayerRoom />
+              </Suspense>
+            </UserRoute>
+          }
+        />
+
+        <Route
+          path="/games/:slug"
+          element={
+            <UserRoute>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading game...</div>}>
+                <GamePlay />
+              </Suspense>
             </UserRoute>
           }
         />

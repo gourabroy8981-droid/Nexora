@@ -89,6 +89,29 @@ function ChatPage() {
   const lastTypingSentRef = useRef(0);
   const typingTimeoutsRef = useRef({});
   const commonEmojis = ["😀", "😂", "😍", "👍", "🙏", "🔥", "🎉", "❤️", "🙌", "✨", "🚀", "💯"];
+  const inviteGames = [
+    { slug: "multi-ttt", title: "Tic-Tac-Toe 1v1", icon: "❌" },
+    { slug: "connect-4", title: "Connect 4", icon: "🔴" },
+    { slug: "typer-battle", title: "Dev Typer Battle", icon: "⚡" },
+    { slug: "rps-duel", title: "Rock Paper Scissors", icon: "✂️" },
+    { slug: "chess", title: "Chess 1v1", icon: "♟️" },
+    { slug: "ludo", title: "Ludo Party", icon: "🎲" },
+    { slug: "uno", title: "UNO Cards", icon: "🃏" },
+    { slug: "carrom", title: "Carrom Board", icon: "🎯" },
+  ];
+
+  const formatPreviewText = (content) => {
+    if (!content) return "";
+    if (content.startsWith("__GAME_INVITE__|")) {
+      const parts = content.split("|");
+      return `🎮 Game Invite: ${parts[3] || "Multiplayer"}`;
+    }
+    if (content.startsWith("__PARTY_INVITE__|")) {
+      const parts = content.split("|");
+      return `🎉 Party Invite: ${parts[3] || "Group Game"}`;
+    }
+    return content;
+  };
 
   useEffect(() => {
     if (senderId) return;
@@ -478,7 +501,7 @@ function ChatPage() {
                         {isTyping
                           ? "typing..."
                           : summary?.lastMessage
-                          ? summary.lastMessage
+                          ? formatPreviewText(summary.lastMessage)
                           : isOnline
                           ? "online"
                           : "Tap to chat"}
@@ -572,13 +595,52 @@ function ChatPage() {
                             : "bg-white dark:bg-[#202c33] text-slate-900 dark:text-slate-100 rounded-tl-sm"
                         }`}
                       >
-                        <div className="whitespace-pre-wrap break-words leading-relaxed">
-                          {msg.content}
-                          <span className="inline-flex items-center gap-1 ml-2 float-right translate-y-1 text-[10px] text-slate-500 dark:text-slate-300/80 select-none">
-                            <span>{formatMessageTime(msg.timestamp)}</span>
-                            {renderTicks(msg)}
-                          </span>
-                        </div>
+                        {msg.content?.startsWith("__GAME_INVITE__|") ||
+                        msg.content?.startsWith("__PARTY_INVITE__|") ? (() => {
+                          const isParty = msg.content.startsWith("__PARTY_INVITE__|");
+                          const [, roomId, gameSlug, gameTitle, maxPlayers] = msg.content.split("|");
+                          const gameIcon =
+                            inviteGames.find((g) => g.slug === gameSlug)?.icon || (isParty ? "🎉" : "🎮");
+                          return (
+                            <div className="min-w-[215px] space-y-2 py-0.5">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-lg bg-indigo-600/15 dark:bg-white/15 flex items-center justify-center text-lg shrink-0">
+                                  {gameIcon}
+                                </div>
+                                <div>
+                                  <p className="text-[11px] font-bold uppercase tracking-wider opacity-75">
+                                    {isParty ? `Party Invite (${maxPlayers || 4}P)` : "Game Challenge"}
+                                  </p>
+                                  <p className="font-bold text-sm">{gameTitle || "Multiplayer Game"}</p>
+                                </div>
+                              </div>
+                              <button
+                                onClick={() =>
+                                  navigate(isParty ? `/games/party/${roomId}` : `/games/multi/${roomId}`)
+                                }
+                                className={`w-full py-1.5 px-3 rounded-lg text-white text-xs font-bold transition ${
+                                  isParty
+                                    ? "bg-amber-600 hover:bg-amber-500"
+                                    : "bg-indigo-600 hover:bg-indigo-500"
+                                }`}
+                              >
+                                {isParty ? "Join Party →" : "Join & Play →"}
+                              </button>
+                              <div className="flex justify-end items-center gap-1 text-[10px] opacity-75">
+                                <span>{formatMessageTime(msg.timestamp)}</span>
+                                {renderTicks(msg)}
+                              </div>
+                            </div>
+                          );
+                        })() : (
+                          <div className="whitespace-pre-wrap break-words leading-relaxed">
+                            {msg.content}
+                            <span className="inline-flex items-center gap-1 ml-2 float-right translate-y-1 text-[10px] text-slate-500 dark:text-slate-300/80 select-none">
+                              <span>{formatMessageTime(msg.timestamp)}</span>
+                              {renderTicks(msg)}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
