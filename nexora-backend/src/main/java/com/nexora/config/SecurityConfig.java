@@ -56,9 +56,9 @@ public class SecurityConfig {
                         ).permitAll()
 
                         // =========================
-                        // 🖼️ PUBLIC DB IMAGES
+                        // 🖼️ PUBLIC DB IMAGES & POST MEDIA
                         // =========================
-                        .requestMatchers(HttpMethod.GET, "/api/projects/*/image", "/api/users/*/image").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/projects/*/image", "/api/users/*/image", "/api/posts/*/media").permitAll()
 
                         // =========================
                         // 🔌 WEBSOCKET
