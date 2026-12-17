@@ -3,9 +3,32 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
+import {
+  LayoutDashboard,
+  FolderKanban,
+  PlusCircle,
+  Activity,
+  Users,
+  Trophy,
+  MessageSquare,
+  Bell,
+  Gamepad2,
+  Image as ImageIcon,
+  User as UserIcon,
+  LogOut,
+  Sun,
+  Moon,
+  Menu,
+  X,
+  ChevronsLeft,
+  ChevronsRight,
+  Smartphone,
+  Zap,
+} from "lucide-react";
 import API, { resolveImageUrl } from "../services/api";
 import { ThemeContext } from "../context/ThemeContext";
 import NexoraLogo from "./NexoraLogo";
+import ConfirmModal from "./ConfirmModal";
 import { InstallAppModal, usePwaInstall } from "./InstallAppModal";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "http://localhost:8080/ws";
@@ -14,87 +37,28 @@ function NavIcon({ name }) {
   const cls = "w-5 h-5 shrink-0";
   switch (name) {
     case "dashboard":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="3" width="7" height="9" rx="1.5" />
-          <rect x="14" y="3" width="7" height="5" rx="1.5" />
-          <rect x="14" y="12" width="7" height="9" rx="1.5" />
-          <rect x="3" y="16" width="7" height="5" rx="1.5" />
-        </svg>
-      );
+      return <LayoutDashboard className={cls} />;
     case "projects":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
-        </svg>
-      );
+      return <FolderKanban className={cls} />;
     case "create":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 8v8M8 12h8" />
-        </svg>
-      );
+      return <PlusCircle className={cls} />;
     case "activity":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-        </svg>
-      );
+      return <Activity className={cls} />;
     case "developers":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-      );
+      return <Users className={cls} />;
     case "leaderboard":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0V4z" />
-          <path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3" />
-        </svg>
-      );
+      return <Trophy className={cls} />;
     case "chat":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        </svg>
-      );
+      return <MessageSquare className={cls} />;
     case "notifications":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
-      );
+      return <Bell className={cls} />;
     case "games":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="2" y="6" width="20" height="12" rx="4" />
-          <path d="M6 12h4M8 10v4" />
-          <circle cx="15.5" cy="11" r="1" fill="currentColor" stroke="none" />
-          <circle cx="17.5" cy="13" r="1" fill="currentColor" stroke="none" />
-        </svg>
-      );
+      return <Gamepad2 className={cls} />;
     case "posts":
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="3" />
-          <circle cx="8.5" cy="8.5" r="1.5" />
-          <path d="m21 15-5-5L5 21" />
-        </svg>
-      );
+      return <ImageIcon className={cls} />;
     case "profile":
     default:
-      return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M4 21a8 8 0 0 1 16 0" />
-        </svg>
-      );
+      return <UserIcon className={cls} />;
   }
 }
 
@@ -121,6 +85,7 @@ function Navbar({ children }) {
   const [unreadMsgCount, setUnreadMsgCount] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const { isStandalone, showGuide, setShowGuide, triggerInstall } = usePwaInstall();
 
   const { darkMode, toggleTheme } = useContext(ThemeContext);
@@ -305,7 +270,7 @@ function Navbar({ children }) {
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 dark:text-slate-300"
             aria-label="Close sidebar"
           >
-            ✕
+            <X className="w-5 h-5" />
           </button>
         ) : (
           <button
@@ -314,7 +279,7 @@ function Navbar({ children }) {
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label="Toggle sidebar"
           >
-            {collapsed ? "»" : "«"}
+            {collapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
           </button>
         )}
       </div>
@@ -387,8 +352,9 @@ function Navbar({ children }) {
                 <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
                   {userProfile.name}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  ⚡ {userProfile.devScore} • {userProfile.badge}
+                <p className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <Zap className="w-3 h-3 text-amber-500 shrink-0" />
+                  <span>{userProfile.devScore} • {userProfile.badge}</span>
                 </p>
               </div>
             )}
@@ -396,11 +362,11 @@ function Navbar({ children }) {
         )}
 
         <button
-          onClick={logout}
+          onClick={() => setLogoutModalOpen(true)}
           title={isMini ? "Logout" : undefined}
           className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-red-600 dark:text-red-400 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/50 transition"
         >
-          <span>⎋</span>
+          <LogOut className="w-4 h-4 shrink-0" />
           {!isMini && <span>Logout</span>}
         </button>
       </div>
@@ -446,7 +412,7 @@ function Navbar({ children }) {
               className="lg:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               aria-label="Open navigation"
             >
-              ☰
+              <Menu className="w-5 h-5" />
             </button>
             <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
               {getPageTitle(location.pathname)}
@@ -460,7 +426,7 @@ function Navbar({ children }) {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition"
                 title="Install Nexora Mobile App"
               >
-                <span>📲</span>
+                <Smartphone className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Get App</span>
               </button>
             )}
@@ -470,7 +436,7 @@ function Navbar({ children }) {
               className="relative p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
               title="Notifications"
             >
-              🔔
+              <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold px-1.5 rounded-full">
                   {unreadCount}
@@ -481,11 +447,11 @@ function Navbar({ children }) {
             {/* Single Theme Toggle */}
             <button
               onClick={toggleTheme}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition text-sm"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
               title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
               aria-label="Toggle theme"
             >
-              {darkMode ? "☀️" : "🌙"}
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
             </button>
           </div>
         </header>
@@ -496,7 +462,7 @@ function Navbar({ children }) {
         <InstallAppModal open={showGuide} onClose={() => setShowGuide(false)} />
 
         {/* MOBILE BOTTOM NAVIGATION BAR */}
-        <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0F1624]/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around">
+        <nav className="fixed bottom-0 left-0 right-0 z-30 flex sm:!hidden items-center justify-around bg-white/95 dark:bg-[#0F1624]/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5">
           {[
             { label: "Projects", path: "/projects", icon: "projects" },
             { label: "Posts", path: "/posts", icon: "posts" },
@@ -511,7 +477,7 @@ function Navbar({ children }) {
               <button
                 key={item.path}
                 onClick={() => navigate(item.path)}
-                className={`relative flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl text-[10px] font-bold transition touch-manipulation ${
+                className={`relative flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition touch-manipulation ${
                   active
                     ? "text-indigo-600 dark:text-indigo-400"
                     : "text-slate-500 dark:text-slate-400"
@@ -529,6 +495,18 @@ function Navbar({ children }) {
           })}
         </nav>
       </div>
+
+      <ConfirmModal
+        open={logoutModalOpen}
+        title="Logout from Nexora?"
+        message="Are you sure you want to sign out of your account?"
+        confirmText="Logout"
+        cancelText="Stay"
+        variant="danger"
+        icon={<LogOut className="w-5 h-5" />}
+        onConfirm={logout}
+        onCancel={() => setLogoutModalOpen(false)}
+      />
     </div>
   );
 }

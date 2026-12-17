@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
+import ConfirmModal from "../components/ConfirmModal";
 
 function ProjectDetail() {
   const { projectId } = useParams();
@@ -14,6 +15,8 @@ function ProjectDetail() {
   const [newComment, setNewComment] = useState("");
   const [replyOpen, setReplyOpen] = useState({});
   const [replyText, setReplyText] = useState({});
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const token = localStorage.getItem("token");
   const loggedInUserEmail = token ? jwtDecode(token).sub : null;
@@ -61,14 +64,21 @@ function ProjectDetail() {
     }
   };
 
-  const handleDeleteProject = async () => {
-    if (!window.confirm("Delete this project?")) return;
+  const handleDeleteProject = () => {
+    setDeleteModalOpen(true);
+  };
+
+  const confirmDeleteProject = async () => {
+    setDeleting(true);
     try {
       await API.delete(`/projects/${project.id}`);
       showToast("Project deleted", "success");
       navigate("/projects");
     } catch (err) {
       showToast(err.response?.data || "Delete failed", "error");
+    } finally {
+      setDeleting(false);
+      setDeleteModalOpen(false);
     }
   };
 
@@ -349,6 +359,17 @@ function ProjectDetail() {
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={deleteModalOpen}
+        title="Delete Project?"
+        message="Are you sure you want to delete this project? This action cannot be undone."
+        confirmText="Delete Project"
+        variant="danger"
+        loading={deleting}
+        onConfirm={confirmDeleteProject}
+        onCancel={() => !deleting && setDeleteModalOpen(false)}
+      />
     </div>
   );
 }

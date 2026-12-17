@@ -603,7 +603,7 @@ function ChatPage() {
                           const gameIcon =
                             inviteGames.find((g) => g.slug === gameSlug)?.icon || (isParty ? "🎉" : "🎮");
                           return (
-                            <div className="min-w-[215px] space-y-2 py-0.5">
+                            <div className="min-w-0 sm:min-w-[215px] space-y-2 py-0.5">
                               <div className="flex items-center gap-2.5">
                                 <div className="w-9 h-9 rounded-lg bg-indigo-600/15 dark:bg-white/15 flex items-center justify-center text-lg shrink-0">
                                   {gameIcon}

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
 import { useToast } from "../context/ToastContext";
 import { NexoraIcon } from "../components/NexoraLogo";
+import ConfirmModal from "../components/ConfirmModal";
 
 function ProjectFeed() {
   const [projects, setProjects] = useState([]);
@@ -19,6 +20,8 @@ function ProjectFeed() {
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [deleteProjectId, setDeleteProjectId] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -78,14 +81,22 @@ function ProjectFeed() {
     fetchProjects(0, false);
   };
 
-  const handleDelete = async (projectId) => {
-    if (!window.confirm("Are you sure you want to delete this project?")) return;
+  const handleDelete = (projectId) => {
+    setDeleteProjectId(projectId);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteProjectId) return;
+    setDeleting(true);
     try {
-      await API.delete(`/projects/${projectId}`);
-      setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      await API.delete(`/projects/${deleteProjectId}`);
+      setProjects((prev) => prev.filter((p) => p.id !== deleteProjectId));
       showToast("Project deleted", "success");
     } catch (err) {
       showToast(err.response?.data || "Delete failed", "error");
+    } finally {
+      setDeleting(false);
+      setDeleteProjectId(null);
     }
   };
 
@@ -553,6 +564,17 @@ function ProjectFeed() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteProjectId)}
+        title="Delete Project?"
+        message="Are you sure you want to delete this project? This action cannot be undone."
+        confirmText="Delete Project"
+        variant="danger"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => !deleting && setDeleteProjectId(null)}
+      />
     </div>
   );
 }

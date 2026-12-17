@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
+import ConfirmModal from "../components/ConfirmModal";
 
 function formatTimeAgo(iso) {
   if (!iso) return "";
@@ -120,6 +121,8 @@ function PostsFeed() {
   const [openComments, setOpenComments] = useState({});
   const [commentsByPost, setCommentsByPost] = useState({});
   const [commentInput, setCommentInput] = useState({});
+  const [deletePostId, setDeletePostId] = useState(null);
+  const [deletingPost, setDeletingPost] = useState(false);
 
   useEffect(() => {
     const loadMe = async () => {
@@ -311,13 +314,22 @@ function PostsFeed() {
     }
   };
 
-  const handleDeletePost = async (postId) => {
+  const handleDeletePost = (postId) => {
+    setDeletePostId(postId);
+  };
+
+  const confirmDeletePost = async () => {
+    if (!deletePostId) return;
+    setDeletingPost(true);
     try {
-      await API.delete(`/posts/${postId}`);
-      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      await API.delete(`/posts/${deletePostId}`);
+      setPosts((prev) => prev.filter((p) => p.id !== deletePostId));
       showToast("Post deleted", "success");
     } catch {
       showToast("Could not delete post", "error");
+    } finally {
+      setDeletingPost(false);
+      setDeletePostId(null);
     }
   };
 
@@ -681,6 +693,17 @@ function PostsFeed() {
           </div>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(deletePostId)}
+        title="Delete Post?"
+        message="Are you sure you want to delete this post? This action cannot be undone."
+        confirmText="Delete Post"
+        variant="danger"
+        loading={deletingPost}
+        onConfirm={confirmDeletePost}
+        onCancel={() => !deletingPost && setDeletePostId(null)}
+      />
     </div>
   );
 }

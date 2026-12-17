@@ -152,7 +152,7 @@ function Home() {
 
       {/* FOOTER */}
       <footer className="relative z-10 text-center py-5 text-xs sm:text-sm text-slate-500 dark:text-slate-400 border-t border-slate-200/60 dark:border-white/5">
-        © 2026 Nexora • Developed by{" "}
+        © 2027 Nexora • Developed by{" "}
         <a
           href="https://gourabroy.online/"
           target="_blank"

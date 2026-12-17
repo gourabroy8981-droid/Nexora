@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -64,12 +65,15 @@ public class UserService {
 
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
 
-    private String buildNexoraOtpHtml(String heading, String intro, String otp) {
+    private String buildNexoraOtpHtml(String heading, String intro, String otp, boolean hasInlineLogo) {
+        String logoMarkup = hasInlineLogo
+                ? "<img src=\"cid:nexoraLogo\" alt=\"Nexora\" width=\"36\" height=\"36\" style=\"border-radius:10px;vertical-align:middle;margin-right:10px;display:inline-block;\" />"
+                : "<div style=\"display:inline-block;width:36px;height:36px;line-height:36px;border-radius:10px;background:rgba(255,255,255,0.18);color:#ffffff;font-weight:900;font-size:20px;vertical-align:middle;margin-right:8px;\">N</div>";
         return """
                 <div style="margin:0;padding:24px;background:#090d16;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
                   <div style="max-width:480px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:16px;overflow:hidden;">
                     <div style="background:linear-gradient(135deg,#4f46e5,#7c3aed,#06b6d4);padding:20px 24px;text-align:center;">
-                      <div style="display:inline-block;width:36px;height:36px;line-height:36px;border-radius:10px;background:rgba(255,255,255,0.18);color:#ffffff;font-weight:900;font-size:20px;vertical-align:middle;margin-right:8px;">N</div>
+                      %s
                       <span style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:0.3px;vertical-align:middle;">Nexora</span>
                     </div>
                     <div style="padding:28px 24px;color:#e2e8f0;text-align:center;">
@@ -78,12 +82,12 @@ public class UserService {
                       <div style="display:inline-block;padding:14px 28px;background:#0f172a;border:1px solid #4f46e5;border-radius:12px;font-size:30px;font-weight:900;letter-spacing:8px;color:#38bdf8;">%s</div>
                       <p style="margin:22px 0 0;font-size:12px;color:#64748b;">This OTP expires in <strong>10 minutes</strong>. Do not share it with anyone.</p>
                     </div>
-                    <div style="padding:14px 24px;background:#0b1120;border-top:1px solid #1f2937;text-align:center;font-size:11px;color:#64748b;">
-                      © 2026 Nexora • Developer Social Universe
+                    <div style="padding:14px 24px;background:#0b1120;border-top:1px solid #1f2937;text-align:center;font-size:11px;color:#94a3b8;">
+                      © 2027 Nexora • Developed by <a href="https://gourabroy.online/" target="_blank" rel="noopener noreferrer" style="color:#818cf8;font-weight:700;text-decoration:none;">Gourab Roy</a>
                     </div>
                   </div>
                 </div>
-                """.formatted(heading, intro, otp);
+                """.formatted(logoMarkup, heading, intro, otp);
     }
 
     private void sendOtpMail(String toEmail, String subject, String text, String devLabel, String otp) {
@@ -92,14 +96,19 @@ public class UserService {
                 && mailUsername != null && !mailUsername.isBlank()) {
             try {
                 MimeMessage mime = mailSender.createMimeMessage();
-                MimeMessageHelper helper = new MimeMessageHelper(mime, "UTF-8");
+                MimeMessageHelper helper = new MimeMessageHelper(mime, true, "UTF-8");
                 helper.setFrom(mailUsername, "Nexora");
                 helper.setTo(toEmail);
                 helper.setSubject(subject);
                 String heading = subject.toLowerCase().contains("reset")
                         ? "Reset Your Password"
                         : "Verify Your Email";
-                helper.setText(buildNexoraOtpHtml(heading, text.replace("\n", "<br/>"), otp), true);
+                ClassPathResource logoRes = new ClassPathResource("nexora-logo.png");
+                boolean hasLogo = logoRes.exists();
+                helper.setText(buildNexoraOtpHtml(heading, text.replace("\n", "<br/>"), otp, hasLogo), true);
+                if (hasLogo) {
+                    helper.addInline("nexoraLogo", logoRes, "image/png");
+                }
                 mailSender.send(mime);
                 return;
             } catch (Exception e) {
