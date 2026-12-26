@@ -1,9 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import ConfirmModal from "../components/ConfirmModal";
+import {
+  Bookmark,
+  Film,
+  Heart,
+  Image as ImageIcon,
+  Loader2,
+  Maximize2,
+  MessageCircle,
+  Plus,
+  Search,
+  Share2,
+  Trash2,
+  UploadCloud,
+  UserCheck,
+  UserPlus,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 
 function formatTimeAgo(iso) {
   if (!iso) return "";
@@ -86,13 +105,49 @@ function ReelVideoPlayer({ src, onDoubleTapLike }) {
       <button
         type="button"
         onClick={() => setMuted((m) => !m)}
-        className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/65 text-white text-xs font-bold backdrop-blur-sm"
+        className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 text-white text-xs font-bold backdrop-blur-sm"
       >
-        {muted ? "🔇 Muted" : "🔊 Sound"}
+        {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+        {muted ? "Muted" : "Sound"}
       </button>
       {heartPop && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="text-6xl animate-ping">❤️</span>
+          <Heart className="w-16 h-16 text-rose-500 fill-current animate-ping" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ImagePostViewer({ src, alt, onDoubleTapLike, onExpand }) {
+  const [heartPop, setHeartPop] = useState(false);
+
+  const handleDoubleClick = () => {
+    setHeartPop(true);
+    setTimeout(() => setHeartPop(false), 650);
+    onDoubleTapLike?.();
+  };
+
+  return (
+    <div
+      onDoubleClick={handleDoubleClick}
+      className="relative w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex items-center justify-center select-none group"
+    >
+      <img src={src} alt={alt} className="w-full max-h-[460px] object-contain" />
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onExpand?.(src, alt);
+        }}
+        className="absolute top-2.5 right-2.5 p-2 rounded-xl bg-slate-900/70 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition backdrop-blur-sm hover:bg-slate-900"
+        title="View full image"
+      >
+        <Maximize2 className="w-4 h-4" />
+      </button>
+      {heartPop && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <Heart className="w-16 h-16 text-rose-500 fill-current animate-ping" />
         </div>
       )}
     </div>
@@ -106,6 +161,7 @@ function PostsFeed() {
   const [myId, setMyId] = useState(null);
   const [posts, setPosts] = useState([]);
   const [filterType, setFilterType] = useState("ALL"); // ALL | IMAGE | VIDEO | SAVED
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
 
   // Composer state
@@ -115,14 +171,17 @@ function PostsFeed() {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewKind, setPreviewKind] = useState(null);
   const [externalUrl, setExternalUrl] = useState("");
+  const [dragActive, setDragActive] = useState(false);
   const [posting, setPosting] = useState(false);
 
-  // Comments state
+  // Comments & modal state
   const [openComments, setOpenComments] = useState({});
   const [commentsByPost, setCommentsByPost] = useState({});
+  const [commentsLoading, setCommentsLoading] = useState({});
   const [commentInput, setCommentInput] = useState({});
   const [deletePostId, setDeletePostId] = useState(null);
   const [deletingPost, setDeletingPost] = useState(false);
+  const [lightbox, setLightbox] = useState({ open: false, src: "", alt: "" });
 
   useEffect(() => {
     const loadMe = async () => {
@@ -140,6 +199,12 @@ function PostsFeed() {
     loadMe();
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   const fetchPosts = async (type = filterType) => {
     setLoading(true);
     try {
@@ -156,9 +221,34 @@ function PostsFeed() {
     fetchPosts(filterType);
   }, [filterType]);
 
-  const handleFileChange = (e) => {
-    const selected = e.target.files?.[0];
+  // Smooth scroll to shared post hash once posts load
+  useEffect(() => {
+    if (loading || posts.length === 0) return;
+    const hash = window.location.hash;
+    if (hash && hash.startsWith("#post-")) {
+      const el = document.getElementById(hash.slice(1));
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  }, [loading, posts]);
+
+  const filteredPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return posts;
+    return posts.filter(
+      (p) =>
+        (p.caption || "").toLowerCase().includes(q) ||
+        (p.authorName || "").toLowerCase().includes(q)
+    );
+  }, [posts, searchQuery]);
+
+  const handleSelectedFile = (selected) => {
     if (!selected) return;
+    if (!selected.type.startsWith("image/") && !selected.type.startsWith("video/")) {
+      showToast("Only image or video files are supported", "error");
+      return;
+    }
     if (selected.size > 20 * 1024 * 1024) {
       showToast("File must be under 20MB", "error");
       return;
@@ -222,10 +312,15 @@ function PostsFeed() {
   const handleSaveToggle = async (postId) => {
     try {
       const res = await API.post(`/posts/${postId}/save`);
-      setPosts((prev) =>
-        prev.map((p) => (p.id === postId ? { ...p, savedByCurrentUser: res.data.saved } : p))
-      );
-      showToast(res.data.saved ? "Post saved!" : "Removed from saved", "success");
+      const isSaved = Boolean(res.data?.saved);
+      if (filterType === "SAVED" && !isSaved) {
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+      } else {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, savedByCurrentUser: isSaved } : p))
+        );
+      }
+      showToast(isSaved ? "Post saved!" : "Removed from saved", "success");
     } catch {
       showToast("Could not save post", "error");
     }
@@ -235,7 +330,11 @@ function PostsFeed() {
     const url = `${window.location.origin}/posts#post-${post.id}`;
     try {
       if (navigator.share) {
-        await navigator.share({ title: `${post.authorName} on Nexora`, text: post.caption || "Check out this post on Nexora!", url });
+        await navigator.share({
+          title: `${post.authorName} on Nexora`,
+          text: post.caption || "Check out this post on Nexora!",
+          url,
+        });
       } else {
         await navigator.clipboard.writeText(url);
         showToast("Post link copied!", "success");
@@ -268,11 +367,14 @@ function PostsFeed() {
     const nextOpen = !openComments[postId];
     setOpenComments((prev) => ({ ...prev, [postId]: nextOpen }));
     if (nextOpen && !commentsByPost[postId]) {
+      setCommentsLoading((prev) => ({ ...prev, [postId]: true }));
       try {
         const res = await API.get(`/posts/${postId}/comments`);
         setCommentsByPost((prev) => ({ ...prev, [postId]: res.data || [] }));
       } catch {
-        // ignore
+        showToast("Failed to load comments", "error");
+      } finally {
+        setCommentsLoading((prev) => ({ ...prev, [postId]: false }));
       }
     }
   };
@@ -337,7 +439,7 @@ function PostsFeed() {
 
   return (
     <div className="min-h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-6 sm:py-8 px-4 sm:px-6 transition-colors">
-      <div className="max-w-3xl mx-auto space-y-6">
+      <div className="max-w-3xl mx-auto space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -349,10 +451,12 @@ function PostsFeed() {
             </p>
           </div>
           <button
+            type="button"
             onClick={() => setShowComposer((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
           >
-            <span>{showComposer ? "✕" : "+"}</span> {showComposer ? "Close" : "New Post"}
+            {showComposer ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            {showComposer ? "Close" : "New Post"}
           </button>
         </div>
 
@@ -380,91 +484,143 @@ function PostsFeed() {
                 <button
                   type="button"
                   onClick={clearMedia}
-                  className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/70 text-white text-xs font-bold"
+                  className="inline-flex items-center gap-1 absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/75 text-white text-xs font-bold"
                 >
+                  <X className="w-3.5 h-3.5" />
                   Remove
                 </button>
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition">
-                <span>📷 / 🎬 Upload Photo or Reel (≤20MB)</span>
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                handleSelectedFile(e.dataTransfer.files?.[0]);
+              }}
+              className={`rounded-xl border-2 border-dashed p-3.5 transition ${
+                dragActive
+                  ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30"
+                  : "border-slate-200 dark:border-slate-700"
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition shrink-0">
+                  <UploadCloud className="w-4 h-4 text-indigo-500" />
+                  Upload Photo or Reel (≤20MB)
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    onChange={(e) => handleSelectedFile(e.target.files?.[0])}
+                    className="hidden"
+                  />
+                </label>
 
-              {!file && (
-                <input
-                  type="url"
-                  value={externalUrl}
-                  onChange={(e) => setExternalUrl(e.target.value)}
-                  placeholder="Or paste YouTube / Vimeo / image / mp4 URL..."
-                  className="flex-1 rounded-xl px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
-                />
-              )}
+                {!file && (
+                  <input
+                    type="url"
+                    value={externalUrl}
+                    onChange={(e) => setExternalUrl(e.target.value)}
+                    placeholder="Or paste YouTube / Vimeo / image / mp4 URL..."
+                    className="flex-1 rounded-xl px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
+                  />
+                )}
+              </div>
             </div>
 
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={posting}
-                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition"
               >
+                {posting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {posting ? "Publishing..." : "Publish Post"}
               </button>
             </div>
           </form>
         )}
 
-        {/* Filter Tabs */}
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: "ALL", label: "All Posts" },
-            { id: "IMAGE", label: "📷 Photos" },
-            { id: "VIDEO", label: "🎬 Reels & Videos" },
-            { id: "SAVED", label: "🔖 Saved" },
-          ].map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setFilterType(t.id)}
-              className={`px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition touch-manipulation ${
-                filterType === t.id
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+        {/* Filter Tabs + Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: "ALL", label: "All Posts", icon: null },
+              { id: "IMAGE", label: "Photos", icon: ImageIcon },
+              { id: "VIDEO", label: "Reels", icon: Film },
+              { id: "SAVED", label: "Saved", icon: Bookmark },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setFilterType(t.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition touch-manipulation ${
+                    filterType === t.id
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {Icon && <Icon className="w-3.5 h-3.5" />}
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search posts or authors..."
+              className="w-full pl-9 pr-8 py-1.5 rounded-xl text-xs sm:text-sm bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Feed List (Snap-scroll in Reels mode) */}
         {loading ? (
-          <div className="py-12 text-center text-sm text-slate-400">Loading posts...</div>
-        ) : posts.length === 0 ? (
+          <PostsFeedSkeleton />
+        ) : filteredPosts.length === 0 ? (
           <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center">
             <p className="text-slate-500 dark:text-slate-400 text-sm mb-3">
-              {filterType === "SAVED"
+              {searchQuery
+                ? "No posts match your search."
+                : filterType === "SAVED"
                 ? "No saved posts yet."
                 : "No posts yet in this feed. Be the first to share!"}
             </p>
-            {filterType !== "SAVED" && (
+            {filterType !== "SAVED" && !searchQuery && (
               <button
+                type="button"
                 onClick={() => setShowComposer(true)}
-                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs sm:text-sm font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs sm:text-sm font-semibold"
               >
-                + Create First Post
+                <Plus className="w-4 h-4" />
+                Create First Post
               </button>
             )}
           </div>
         ) : (
           <div className={isReelsMode ? "space-y-6 snap-y snap-mandatory" : "space-y-5"}>
-            {posts.map((post) => {
+            {filteredPosts.map((post) => {
               const avatar = resolveImageUrl(post.authorAvatar);
               const rawMediaUrl = post.mediaUrl || "";
               const embedUrl = post.mediaType === "VIDEO" ? getEmbedUrl(rawMediaUrl) : null;
@@ -510,22 +666,35 @@ function PostsFeed() {
                     <div className="flex items-center gap-2 shrink-0">
                       {!isMine && myId && (
                         <button
+                          type="button"
                           onClick={() => handleFollowToggle(post.authorId, post.followingAuthor)}
-                          className={`px-3 py-1 rounded-xl text-xs font-bold transition ${
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                             post.followingAuthor
                               ? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
                               : "bg-indigo-600 hover:bg-indigo-500 text-white"
                           }`}
                         >
-                          {post.followingAuthor ? "Following" : "+ Follow"}
+                          {post.followingAuthor ? (
+                            <>
+                              <UserCheck className="w-3.5 h-3.5" />
+                              Following
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="w-3.5 h-3.5" />
+                              Follow
+                            </>
+                          )}
                         </button>
                       )}
                       {isMine && (
                         <button
+                          type="button"
                           onClick={() => handleDeletePost(post.id)}
-                          className="px-2.5 py-1 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-bold transition"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs font-bold transition"
                           title="Delete post"
                         >
+                          <Trash2 className="w-3.5 h-3.5" />
                           Delete
                         </button>
                       )}
@@ -534,20 +703,19 @@ function PostsFeed() {
 
                   {/* Caption */}
                   {post.caption && (
-                    <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                    <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
                       {post.caption}
                     </p>
                   )}
 
                   {/* Media */}
                   {mediaSrc && post.mediaType === "IMAGE" && (
-                    <div className="w-full rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 flex items-center justify-center">
-                      <img
-                        src={mediaSrc}
-                        alt={post.caption || "Post"}
-                        className="w-full max-h-[460px] object-contain"
-                      />
-                    </div>
+                    <ImagePostViewer
+                      src={mediaSrc}
+                      alt={post.caption || "Post"}
+                      onDoubleTapLike={() => handleLike(post.id, true)}
+                      onExpand={(src, alt) => setLightbox({ open: true, src, alt })}
+                    />
                   )}
 
                   {mediaSrc && post.mediaType === "VIDEO" && embedUrl && (
@@ -582,9 +750,10 @@ function PostsFeed() {
                   )}
 
                   {/* Actions */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => handleLike(post.id)}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
                           post.likedByCurrentUser
@@ -592,36 +761,43 @@ function PostsFeed() {
                             : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
                         }`}
                       >
-                        <span>{post.likedByCurrentUser ? "❤️" : "🤍"}</span>
+                        <Heart className={`w-4 h-4 ${post.likedByCurrentUser ? "fill-current" : ""}`} />
                         <span>{post.likeCount || 0}</span>
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => toggleComments(post.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition touch-manipulation"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
+                          openComments[post.id]
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                        }`}
                       >
-                        <span>💬</span>
+                        <MessageCircle className="w-4 h-4" />
                         <span>{post.commentCount || 0}</span>
                       </button>
                     </div>
 
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => handleSaveToggle(post.id)}
-                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
                           post.savedByCurrentUser
                             ? "bg-amber-500/20 text-amber-500"
                             : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
                         }`}
                       >
-                        <span>🔖</span>
+                        <Bookmark className={`w-3.5 h-3.5 ${post.savedByCurrentUser ? "fill-current" : ""}`} />
                         <span>{post.savedByCurrentUser ? "Saved" : "Save"}</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleShare(post)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition touch-manipulation"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition touch-manipulation"
                       >
-                        <span>🔗</span>
+                        <Share2 className="w-3.5 h-3.5" />
                         <span>Share</span>
                       </button>
                     </div>
@@ -642,13 +818,18 @@ function PostsFeed() {
                         />
                         <button
                           type="submit"
-                          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+                          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
                         >
                           Reply
                         </button>
                       </form>
 
-                      {comments.length > 0 && (
+                      {commentsLoading[post.id] ? (
+                        <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Loading comments...
+                        </div>
+                      ) : comments.length > 0 ? (
                         <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                           {comments.map((c) => {
                             const canDeleteComment = myId === c.userId || isMine;
@@ -670,11 +851,12 @@ function PostsFeed() {
                                     </span>
                                     {canDeleteComment && (
                                       <button
+                                        type="button"
                                         onClick={() => handleDeleteComment(post.id, c.id)}
-                                        className="text-rose-500 hover:text-rose-400 font-bold text-[11px]"
+                                        className="text-rose-500 hover:text-rose-400 p-0.5"
                                         title="Delete comment"
                                       >
-                                        ✕
+                                        <X className="w-3.5 h-3.5" />
                                       </button>
                                     )}
                                   </div>
@@ -684,6 +866,8 @@ function PostsFeed() {
                             );
                           })}
                         </div>
+                      ) : (
+                        <p className="text-xs text-slate-400">No comments yet.</p>
                       )}
                     </div>
                   )}
@@ -693,6 +877,28 @@ function PostsFeed() {
           </div>
         )}
       </div>
+
+      {/* LIGHTBOX MODAL */}
+      {lightbox.open && (
+        <div
+          onClick={() => setLightbox({ open: false, src: "", alt: "" })}
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox({ open: false, src: "", alt: "" })}
+            className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={lightbox.src}
+            alt={lightbox.alt}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] object-contain rounded-xl shadow-2xl"
+          />
+        </div>
+      )}
 
       <ConfirmModal
         open={Boolean(deletePostId)}
@@ -704,6 +910,29 @@ function PostsFeed() {
         onConfirm={confirmDeletePost}
         onCancel={() => !deletingPost && setDeletePostId(null)}
       />
+    </div>
+  );
+}
+
+function PostsFeedSkeleton() {
+  return (
+    <div className="space-y-5 animate-pulse">
+      {[1, 2, 3].map((item) => (
+        <div
+          key={item}
+          className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800" />
+            <div className="space-y-1.5">
+              <div className="h-4 w-32 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-3 w-20 bg-slate-100 dark:bg-slate-800/70 rounded" />
+            </div>
+          </div>
+          <div className="h-4 w-3/4 bg-slate-100 dark:bg-slate-800/70 rounded" />
+          <div className="h-56 bg-slate-200 dark:bg-slate-800 rounded-xl" />
+        </div>
+      ))}
     </div>
   );
 }

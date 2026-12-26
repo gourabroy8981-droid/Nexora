@@ -4,6 +4,7 @@ import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
+import { ArrowLeft, Search, X } from "lucide-react";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "http://localhost:8080/ws";
 
@@ -432,12 +433,24 @@ function ChatPage() {
 
         {/* Search */}
         <div className="p-2.5 border-b border-slate-100 dark:border-slate-800/80">
-          <input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search or start new chat..."
-            className="w-full bg-[#f0f2f5] dark:bg-[#202c33] text-slate-800 dark:text-white text-sm py-2 px-4 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-          />
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search or start new chat..."
+              className="w-full bg-[#f0f2f5] dark:bg-[#202c33] text-slate-800 dark:text-white text-sm py-2 pl-9 pr-8 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Users List */}
@@ -530,11 +543,12 @@ function ChatPage() {
             <div className="h-[62px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-700/70 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <button
+                  type="button"
                   onClick={() => setShowSidebar(true)}
-                  className="md:hidden text-xl text-slate-700 dark:text-slate-200 pr-1"
+                  className="md:hidden p-1 text-slate-700 dark:text-slate-200"
                   aria-label="Back to contacts"
                 >
-                  ←
+                  <ArrowLeft className="w-5 h-5" />
                 </button>
 
                 <div

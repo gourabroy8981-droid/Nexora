@@ -598,6 +598,9 @@ public class UserService {
                 user.getId(),
                 user.getName(),
                 user.getBio(),
+                user.getHeadline(),
+                user.getAvailabilityStatus(),
+                user.getBannerTheme(),
                 user.getGithubLink(),
                 user.getPortfolioLink(),
                 user.getDevScore() != null ? user.getDevScore() : 0,
@@ -609,6 +612,7 @@ public class UserService {
                 totalLikes,
                 isSelf ? user.getMobile() : null,
                 profileImage,
+                user.getCreatedAt(),
                 isFollowing // ✅ ADD THIS
         );
 
@@ -726,7 +730,8 @@ public class UserService {
     // =========================
 // Update Profile
 // =========================
-    public String updateProfile(String mobile, String bio, String githubLink, String portfolioLink, MultipartFile file) {
+    public String updateProfile(String mobile, String bio, String githubLink, String portfolioLink,
+                                String headline, String availabilityStatus, String bannerTheme, MultipartFile file) {
 
         String email = SecurityContextHolder
                 .getContext()
@@ -746,6 +751,15 @@ public class UserService {
         }
         if (bio != null) {
             user.setBio(bio);
+        }
+        if (headline != null) {
+            user.setHeadline(headline.trim());
+        }
+        if (availabilityStatus != null) {
+            user.setAvailabilityStatus(availabilityStatus.trim());
+        }
+        if (bannerTheme != null) {
+            user.setBannerTheme(bannerTheme.trim());
         }
         if (githubLink != null) {
             user.setGithubLink(githubLink.trim());

@@ -24,11 +24,13 @@ import {
   ChevronsRight,
   Smartphone,
   Zap,
+  Search,
 } from "lucide-react";
 import API, { resolveImageUrl } from "../services/api";
 import { ThemeContext } from "../context/ThemeContext";
 import NexoraLogo from "./NexoraLogo";
 import ConfirmModal from "./ConfirmModal";
+import CommandPalette from "./CommandPalette";
 import { InstallAppModal, usePwaInstall } from "./InstallAppModal";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "http://localhost:8080/ws";
@@ -86,6 +88,7 @@ function Navbar({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const { isStandalone, showGuide, setShowGuide, triggerInstall } = usePwaInstall();
 
   const { darkMode, toggleTheme } = useContext(ThemeContext);
@@ -122,10 +125,18 @@ function Navbar({ children }) {
     window.addEventListener("messagesUpdated", refreshMsgCount);
     const refreshProfile = () => loadNavbarData();
     window.addEventListener("profileUpdated", refreshProfile);
+    const onShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
     return () => {
       window.removeEventListener("notificationsUpdated", refreshCount);
       window.removeEventListener("messagesUpdated", refreshMsgCount);
       window.removeEventListener("profileUpdated", refreshProfile);
+      window.removeEventListener("keydown", onShortcut);
     };
   }, []);
 
@@ -420,6 +431,19 @@ function Navbar({ children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium transition"
+              title="Quick Search (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Search...</span>
+              <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded">
+                Ctrl K
+              </kbd>
+            </button>
+
             {!isStandalone && (
               <button
                 onClick={triggerInstall}
@@ -495,6 +519,12 @@ function Navbar({ children }) {
           })}
         </nav>
       </div>
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        userId={userId}
+      />
 
       <ConfirmModal
         open={logoutModalOpen}

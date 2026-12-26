@@ -37,6 +37,15 @@ public class User {
     @Column(length = 500)
     private String bio;
 
+    @Column(length = 120)
+    private String headline;
+
+    @Column(length = 30)
+    private String availabilityStatus;
+
+    @Column(length = 30)
+    private String bannerTheme;
+
     private String githubLink;
 
     private String portfolioLink;

@@ -4,22 +4,23 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useParams, useLocatio
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
-import Dashboard from "./pages/Dashboard";
-import Leaderboard from "./pages/Leaderboard";
-import ProjectFeed from "./pages/ProjectFeed";
-import ProjectDetail from "./pages/ProjectDetail";
-import CreateProject from "./pages/CreateProject";
-import Profile from "./pages/Profile";
-import SuggestedDevelopers from "./pages/SuggestedDevelopers";
-import Notifications from "./pages/Notifications";
-import ActivityFeed from "./pages/ActivityFeed";
-import AdminDashboard from "./pages/AdminDashboard";
-import AdminLogin from "./pages/AdminLogin";
-import ForgotPassword from "./pages/ForgotPassword";
-import EditProject from "./pages/EditProject";
-import Chat from "./components/Chat";
 import Navbar from "./components/Navbar";
 import AdminNavbar from "./components/AdminNavbar"; // ✅ ADDED
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Leaderboard = lazy(() => import("./pages/Leaderboard"));
+const ProjectFeed = lazy(() => import("./pages/ProjectFeed"));
+const ProjectDetail = lazy(() => import("./pages/ProjectDetail"));
+const CreateProject = lazy(() => import("./pages/CreateProject"));
+const EditProject = lazy(() => import("./pages/EditProject"));
+const Profile = lazy(() => import("./pages/Profile"));
+const SuggestedDevelopers = lazy(() => import("./pages/SuggestedDevelopers"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const ActivityFeed = lazy(() => import("./pages/ActivityFeed"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const AdminLogin = lazy(() => import("./pages/AdminLogin"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const Chat = lazy(() => import("./components/Chat"));
 
 const Games = lazy(() => import("./pages/Games"));
 const PostsFeed = lazy(() => import("./pages/PostsFeed"));
@@ -79,6 +80,13 @@ function Layout() {
     ["/", "/login", "/register", "/forgot-password", "/admin-login"].includes(location.pathname);
 
   const routesTree = (
+      <Suspense
+        fallback={
+          <div className="min-h-[calc(100vh-64px)] flex items-center justify-center bg-[#F8FAFC] dark:bg-[#090D16]">
+            <div className="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+          </div>
+        }
+      >
       <Routes>
 
         {/* ========================= */}
@@ -350,6 +358,7 @@ function Layout() {
         <Route path="*" element={<Navigate to="/" />} />
 
       </Routes>
+      </Suspense>
   );
 
   if (isAuthShellDisabled) {
