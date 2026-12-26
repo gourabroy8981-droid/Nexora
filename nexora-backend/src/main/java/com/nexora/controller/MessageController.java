@@ -36,14 +36,7 @@ public class MessageController {
 
         return messageRepository.findChatMessages(senderId, receiverId)
                 .stream()
-                .map(msg -> ChatMessage.builder()
-                        .id(msg.getId())
-                        .senderId(msg.getSender().getId())
-                        .receiverId(msg.getReceiver().getId())
-                        .content(msg.getContent())
-                        .timestamp(msg.getTimestamp())
-                        .seen(msg.isSeen())
-                        .build())
+                .map(ChatController::toChatMessage)
                 .toList();
     }
 }

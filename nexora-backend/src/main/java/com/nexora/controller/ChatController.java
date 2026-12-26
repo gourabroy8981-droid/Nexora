@@ -9,17 +9,24 @@ import com.nexora.service.NotificationService;
 import com.nexora.service.OnlineUserService;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -64,9 +71,21 @@ public class ChatController {
             Message last = lastList.isEmpty() ? null : lastList.get(0);
 
             if (unread > 0 || last != null) {
+                String previewText = null;
+                if (last != null) {
+                    if (last.getContent() != null && !last.getContent().isBlank()) {
+                        previewText = last.getContent();
+                    } else if ("IMAGE".equals(last.getMediaType())) {
+                        previewText = "📷 Photo";
+                    } else if ("VIDEO".equals(last.getMediaType())) {
+                        previewText = "🎬 Video";
+                    } else if ("FILE".equals(last.getMediaType())) {
+                        previewText = "📄 " + (last.getFileName() != null ? last.getFileName() : "Document");
+                    }
+                }
                 Map<String, Object> item = new HashMap<>();
                 item.put("unreadCount", unread);
-                item.put("lastMessage", last != null ? last.getContent() : null);
+                item.put("lastMessage", previewText);
                 item.put("lastTimestamp", last != null ? last.getTimestamp() : null);
                 summary.put(other.getId(), item);
             }
@@ -92,16 +111,129 @@ public class ChatController {
 
         return messageRepository.findChatMessages(user1, user2)
                 .stream()
-                .map(msg -> ChatMessage.builder()
-                        .id(msg.getId())
-                        .senderId(msg.getSender().getId())
-                        .receiverId(msg.getReceiver().getId())
-                        .content(msg.getContent())
-                        .timestamp(msg.getTimestamp())
-                        .seen(msg.isSeen())
-                        .build()
-                )
+                .map(ChatController::toChatMessage)
                 .toList();
+    }
+
+    public static ChatMessage toChatMessage(Message msg) {
+        String type = msg.getMediaType() != null ? msg.getMediaType() : "TEXT";
+        boolean hasMedia = msg.getMediaData() != null && msg.getMediaData().length > 0;
+        return ChatMessage.builder()
+                .id(msg.getId())
+                .senderId(msg.getSender().getId())
+                .receiverId(msg.getReceiver().getId())
+                .content(msg.getContent())
+                .mediaType(type)
+                .mediaUrl(hasMedia ? "/api/chat/media/" + msg.getId() : null)
+                .fileName(msg.getFileName())
+                .fileSize(msg.getFileSize())
+                .timestamp(msg.getTimestamp())
+                .seen(msg.isSeen())
+                .build();
+    }
+
+    @PostMapping(value = "/attachment", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<ChatMessage> sendAttachment(
+            @RequestParam("receiverId") Long receiverId,
+            @RequestParam(value = "caption", required = false) String caption,
+            @RequestParam("file") MultipartFile file
+    ) throws IOException {
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Attachment file is required");
+        }
+        if (file.getSize() > 20L * 1024 * 1024) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Attachment must be 20MB or smaller");
+        }
+
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User sender = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        User receiver = userRepository.findById(receiverId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Receiver not found"));
+
+        String contentType = file.getContentType() != null ? file.getContentType().toLowerCase() : "application/octet-stream";
+        String mediaType = "FILE";
+        if (contentType.startsWith("image/")) {
+            mediaType = "IMAGE";
+        } else if (contentType.startsWith("video/")) {
+            mediaType = "VIDEO";
+        }
+
+        String cleanCaption = caption != null ? caption.trim() : "";
+        Message saved = messageRepository.save(Message.builder()
+                .sender(sender)
+                .receiver(receiver)
+                .content(cleanCaption)
+                .mediaType(mediaType)
+                .mediaData(file.getBytes())
+                .mediaContentType(contentType)
+                .fileName(file.getOriginalFilename() != null ? file.getOriginalFilename() : "attachment")
+                .fileSize(file.getSize())
+                .timestamp(LocalDateTime.now())
+                .seen(false)
+                .build());
+
+        ChatMessage dto = toChatMessage(saved);
+        messagingTemplate.convertAndSend("/topic/private/" + receiver.getId(), dto);
+        messagingTemplate.convertAndSend("/topic/private/" + sender.getId(), dto);
+        return ResponseEntity.ok(dto);
+    }
+
+    @GetMapping("/media/{messageId}")
+    @Transactional(readOnly = true)
+    public ResponseEntity<byte[]> streamChatMedia(
+            @PathVariable Long messageId,
+            @RequestHeader(value = "Range", required = false) String rangeHeader
+    ) {
+        Message msg = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Media not found"));
+        byte[] data = msg.getMediaData();
+        if (data == null || data.length == 0) {
+            return ResponseEntity.notFound().build();
+        }
+
+        MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        if (msg.getMediaContentType() != null) {
+            try {
+                mediaType = MediaType.parseMediaType(msg.getMediaContentType());
+            } catch (Exception ignored) {
+            }
+        }
+
+        String safeName = msg.getFileName() != null ? msg.getFileName() : "attachment";
+        ContentDisposition disposition = "FILE".equals(msg.getMediaType())
+                ? ContentDisposition.attachment().filename(safeName, StandardCharsets.UTF_8).build()
+                : ContentDisposition.inline().filename(safeName, StandardCharsets.UTF_8).build();
+
+        long total = data.length;
+        if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+            String[] parts = rangeHeader.substring(6).split("-");
+            long start = parts[0].isEmpty() ? 0 : Long.parseLong(parts[0]);
+            long end = (parts.length > 1 && !parts[1].isEmpty()) ? Long.parseLong(parts[1]) : total - 1;
+            if (start < 0) start = 0;
+            if (end >= total) end = total - 1;
+            if (start > end) {
+                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        .header(HttpHeaders.CONTENT_RANGE, "bytes */" + total)
+                        .build();
+            }
+            byte[] slice = java.util.Arrays.copyOfRange(data, (int) start, (int) end + 1);
+            return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                    .contentType(mediaType)
+                    .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                    .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                    .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + total)
+                    .contentLength(slice.length)
+                    .body(slice);
+        }
+
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                .contentLength(total)
+                .body(data);
     }
 
     // =========================
@@ -139,20 +271,14 @@ public class ChatController {
                 .sender(sender)
                 .receiver(receiver)
                 .content(message.getContent())
+                .mediaType("TEXT")
                 .timestamp(LocalDateTime.now())
                 .seen(false)
                 .build();
 
         Message saved = messageRepository.save(entity);
 
-        ChatMessage response = ChatMessage.builder()
-                .id(saved.getId())
-                .senderId(sender.getId())
-                .receiverId(receiver.getId())
-                .content(saved.getContent())
-                .timestamp(saved.getTimestamp())
-                .seen(saved.isSeen())
-                .build();
+        ChatMessage response = toChatMessage(saved);
 
         messagingTemplate.convertAndSend("/topic/private/" + receiver.getId(), response);
         messagingTemplate.convertAndSend("/topic/private/" + sender.getId(), response);
@@ -233,6 +359,27 @@ public class ChatController {
                     "/topic/typing/" + receiverId,
                     (Object) Map.of("senderId", senderId, "typing", typing)
             );
+        } catch (Exception ignored) {
+        }
+    }
+
+    @MessageMapping("/call-signal")
+    public void handleCallSignal(@Payload Map<String, Object> payload, Principal principal) {
+        if (payload == null || payload.get("toUserId") == null || payload.get("fromUserId") == null) {
+            return;
+        }
+        try {
+            Long fromUserId = Long.valueOf(payload.get("fromUserId").toString());
+            Long toUserId = Long.valueOf(payload.get("toUserId").toString());
+
+            if (principal != null && !"anonymous".equals(principal.getName())) {
+                Long authUserId = Long.parseLong(principal.getName());
+                if (!authUserId.equals(fromUserId)) {
+                    return;
+                }
+            }
+
+            messagingTemplate.convertAndSend("/topic/call/" + toUserId, (Object) payload);
         } catch (Exception ignored) {
         }
     }

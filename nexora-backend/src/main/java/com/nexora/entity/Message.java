@@ -1,5 +1,6 @@
 package com.nexora.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -25,8 +26,23 @@ public class Message {
     @JoinColumn(name = "receiver_id", nullable = false)
     private User receiver;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 2000)
     private String content;
+
+    @Builder.Default
+    @Column(length = 20)
+    private String mediaType = "TEXT";
+
+    @JsonIgnore
+    @Lob
+    @Column(columnDefinition = "LONGBLOB")
+    private byte[] mediaData;
+
+    private String mediaContentType;
+
+    private String fileName;
+
+    private Long fileSize;
 
     @Column(nullable = false)
     private LocalDateTime timestamp;

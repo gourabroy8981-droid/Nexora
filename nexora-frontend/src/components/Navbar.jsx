@@ -295,6 +295,31 @@ function Navbar({ children }) {
         )}
       </div>
 
+      {/* Sidebar-Only Global Search */}
+      <div className="px-3 pt-3 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            if (isMobile) setMobileOpen(false);
+            setCommandOpen(true);
+          }}
+          title="Search Nexora (Ctrl+K)"
+          className={`w-full flex items-center rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 hover:border-indigo-400 dark:hover:border-indigo-500/60 hover:text-slate-800 dark:hover:text-white transition text-xs font-medium ${
+            isMini ? "justify-center p-2.5" : "justify-between px-3 py-2"
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <Search className="w-4 h-4 shrink-0 text-indigo-500" />
+            {!isMini && <span className="truncate">Search...</span>}
+          </span>
+          {!isMini && (
+            <kbd className="px-1.5 py-0.5 text-[10px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-slate-500 dark:text-slate-400 shrink-0">
+              Ctrl K
+            </kbd>
+          )}
+        </button>
+      </div>
+
       {/* Navigation Sections (Sidebar-Only Scroll) */}
       <div className="flex-1 sidebar-scroll px-3 py-3 space-y-4">
         {navSections.map((section) => (
@@ -431,19 +456,6 @@ function Navbar({ children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setCommandOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium transition"
-              title="Quick Search (Ctrl+K)"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Search...</span>
-              <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded">
-                Ctrl K
-              </kbd>
-            </button>
-
             {!isStandalone && (
               <button
                 onClick={triggerInstall}

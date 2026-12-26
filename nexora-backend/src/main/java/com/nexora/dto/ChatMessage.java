@@ -15,6 +15,11 @@ public class ChatMessage {
     private Long receiverId;
     private String content;
 
+    private String mediaType;
+    private String mediaUrl;
+    private String fileName;
+    private Long fileSize;
+
     private LocalDateTime timestamp;
     private boolean seen;
 }
