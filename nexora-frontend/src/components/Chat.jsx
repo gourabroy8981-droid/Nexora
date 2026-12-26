@@ -5,6 +5,7 @@ import API, { resolveImageUrl } from "../services/api";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
 import { useToast } from "../context/ToastContext";
+import { parseUtcDate } from "../utils/dateUtils";
 
 const EmojiPickerPopover = lazy(() => import("./EmojiPickerPopover"));
 const CallModal = lazy(() => import("./CallModal"));
@@ -73,15 +74,15 @@ function Avatar({ name, profileImage, size = "w-11 h-11", online = false }) {
 
 function formatMessageTime(ts) {
   if (!ts) return "";
-  const date = new Date(ts);
-  if (Number.isNaN(date.getTime())) return "";
+  const date = parseUtcDate(ts);
+  if (!date || Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function formatSidebarTime(ts) {
   if (!ts) return "";
-  const date = new Date(ts);
-  if (Number.isNaN(date.getTime())) return "";
+  const date = parseUtcDate(ts);
+  if (!date || Number.isNaN(date.getTime())) return "";
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const msgDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -93,8 +94,8 @@ function formatSidebarTime(ts) {
 
 function getDateLabel(ts) {
   if (!ts) return null;
-  const date = new Date(ts);
-  if (Number.isNaN(date.getTime())) return null;
+  const date = parseUtcDate(ts);
+  if (!date || Number.isNaN(date.getTime())) return null;
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const msgDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -916,12 +917,12 @@ function ChatPage() {
   };
 
   return (
-    <div className="flex h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] font-sans transition-colors duration-200 overflow-hidden">
+    <div className="flex h-full bg-[#F8FAFC] dark:bg-[#090D16] font-sans transition-colors duration-200 overflow-hidden">
       {/* CONTACTS SIDEBAR */}
       <div
         className={`${
           showSidebar ? "flex" : "hidden"
-        } md:flex w-full md:w-[34%] lg:w-[30%] min-w-0 md:min-w-[290px] border-r border-slate-200 dark:border-slate-800 flex-col bg-white dark:bg-[#111b21]`}
+        } md:flex w-full md:w-[34%] lg:w-[30%] min-w-0 min-h-0 md:min-w-[290px] border-r border-slate-200 dark:border-slate-800 flex-col bg-white dark:bg-[#111b21]`}
       >
         {/* Header */}
         <div className="h-[62px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-700/70 shrink-0">
@@ -966,7 +967,7 @@ function ChatPage() {
         </div>
 
         {/* Users List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/50">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-800/50">
           {filteredUsers.map((user) => {
             const summary = chatSummary[user.id] || chatSummary[String(user.id)];
             const unreadCount = summary?.unreadCount || 0;
@@ -1048,7 +1049,7 @@ function ChatPage() {
       </div>
 
       {/* CHAT AREA */}
-      <div className={`flex-1 flex flex-col relative ${showSidebar ? "hidden md:flex" : "flex"}`}>
+      <div className={`flex-1 min-w-0 min-h-0 flex flex-col relative ${showSidebar ? "hidden md:flex" : "flex"}`}>
         {selectedUser ? (
           <>
             {/* Chat Header */}
@@ -1109,7 +1110,7 @@ function ChatPage() {
             </div>
 
             {/* Messages Area */}
-            <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2 bg-[#efeae2] dark:bg-[#0b141a]">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-2 bg-[#efeae2] dark:bg-[#0b141a]">
               {filteredMessages.map((msg, i) => {
                 const isMine = Number(msg.senderId) === Number(senderId);
                 const currentLabel = getDateLabel(msg.timestamp);
@@ -1312,56 +1313,58 @@ function ChatPage() {
               className="hidden"
             />
 
-            {/* Input Bar */}
-            <div className="p-2.5 sm:p-3 flex gap-2 items-center bg-[#f0f2f5] dark:bg-[#202c33] border-t border-slate-200 dark:border-slate-700/70">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowEmojiPicker((v) => !v);
-                  setShowAttachMenu(false);
-                }}
-                className={`p-2 rounded-full transition ${
-                  showEmojiPicker
-                    ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-                }`}
-                aria-label="Toggle emoji picker"
-              >
-                <Smile className="w-5 h-5" />
-              </button>
+            {/* Input Bar (WhatsApp-style curved pill) */}
+            <div className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 flex gap-2 items-center bg-[#efeae2] dark:bg-[#0b141a] shrink-0">
+              <div className="flex-1 min-w-0 flex items-center gap-1 bg-white dark:bg-[#202c33] rounded-[26px] px-2 py-1 shadow-sm border border-slate-200/80 dark:border-slate-700/60">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEmojiPicker((v) => !v);
+                    setShowAttachMenu(false);
+                  }}
+                  className={`p-1.5 rounded-full transition shrink-0 ${
+                    showEmojiPicker
+                      ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                      : "text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70"
+                  }`}
+                  aria-label="Toggle emoji picker"
+                >
+                  <Smile className="w-5 h-5" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAttachMenu((v) => !v);
-                  setShowEmojiPicker(false);
-                }}
-                className={`p-2 rounded-full transition ${
-                  showAttachMenu
-                    ? "bg-indigo-500/20 text-indigo-600 dark:text-indigo-400"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-                }`}
-                aria-label="Attach file"
-              >
-                <Paperclip className="w-5 h-5" />
-              </button>
+                <input
+                  value={text}
+                  onChange={(e) => handleTypingChange(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && sendMessage()}
+                  className="flex-1 min-w-0 bg-transparent px-1.5 py-1.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                  placeholder="Message..."
+                />
 
-              <input
-                value={text}
-                onChange={(e) => handleTypingChange(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && sendMessage()}
-                className="flex-1 px-4 py-2.5 rounded-full bg-white dark:bg-[#2a3942] text-sm text-slate-900 dark:text-white focus:outline-none"
-                placeholder="Type a message..."
-              />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAttachMenu((v) => !v);
+                    setShowEmojiPicker(false);
+                  }}
+                  className={`p-1.5 rounded-full transition shrink-0 ${
+                    showAttachMenu
+                      ? "bg-indigo-500/20 text-indigo-600 dark:text-indigo-400"
+                      : "text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70"
+                  }`}
+                  aria-label="Attach file"
+                >
+                  <Paperclip className="w-5 h-5" />
+                </button>
+              </div>
 
               <button
                 type="button"
                 onClick={sendMessage}
                 disabled={!text.trim()}
-                className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-sm font-semibold px-4 py-2.5 rounded-full transition"
+                className="w-10 h-10 sm:w-11 sm:h-11 inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-full shadow-sm transition shrink-0"
+                aria-label="Send message"
               >
-                <Send className="w-4 h-4" />
-                <span className="hidden sm:inline">Send</span>
+                <Send className="w-4 h-4 translate-x-[1px]" />
               </button>
             </div>
           </>

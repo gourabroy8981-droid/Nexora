@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AlertTriangle, Megaphone, SkipForward } from "lucide-react";
 
 const CARD_BG = {
   RED: "bg-[#dc2626] border-white text-white",
@@ -73,9 +74,11 @@ function UnoBoard({
   myPlayerIndex,
   myTurn,
   unoSafe = [],
+  canPassAfterDraw = false,
   log,
   onPlayCard,
   onDrawCard,
+  onPassTurn,
   onCallUno,
   onCatchUno,
 }) {
@@ -149,11 +152,11 @@ function UnoBoard({
       </div>
 
       {/* Center Felt Ring: Draw Deck & Discard Pile */}
-      <div className="flex flex-wrap items-center justify-center gap-8 sm:gap-12 py-6">
+      <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-12 py-3 sm:py-6">
         <button
-          disabled={!myTurn}
+          disabled={!myTurn || canPassAfterDraw}
           onClick={onDrawCard}
-          className="w-24 h-36 sm:w-28 sm:h-40 rounded-2xl bg-slate-950 border-[3px] border-white shadow-2xl flex flex-col items-center justify-center hover:scale-105 disabled:opacity-50 transition -rotate-3"
+          className="w-20 h-32 sm:w-28 sm:h-40 rounded-2xl bg-slate-950 border-[3px] border-white shadow-2xl flex flex-col items-center justify-center hover:scale-105 disabled:opacity-50 transition -rotate-3 touch-manipulation"
         >
           <div className="w-[78%] h-[58%] rounded-full bg-rose-600 -rotate-12 flex items-center justify-center border-2 border-amber-300 shadow-inner">
             <span className="text-amber-300 font-black text-xl sm:text-2xl tracking-wider rotate-12">
@@ -190,13 +193,25 @@ function UnoBoard({
         {canShoutUno && onCallUno && (
           <button
             onClick={onCallUno}
-            className={`px-4 py-1.5 rounded-full font-black text-xs shadow-lg border-2 border-white transition ${
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full font-black text-xs shadow-lg border-2 border-white transition ${
               unoSafe[myPlayerIndex]
                 ? "bg-emerald-500 text-white"
                 : "bg-rose-600 hover:bg-rose-500 text-white animate-bounce"
             }`}
           >
-            {unoSafe[myPlayerIndex] ? "✓ UNO Called!" : "📣 SHOUT UNO!"}
+            <Megaphone className="w-3.5 h-3.5" />
+            <span>{unoSafe[myPlayerIndex] ? "UNO Called!" : "SHOUT UNO!"}</span>
+          </button>
+        )}
+
+        {canPassAfterDraw && myTurn && onPassTurn && (
+          <button
+            type="button"
+            onClick={onPassTurn}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-white font-black text-xs shadow-lg border border-white/40 transition"
+          >
+            <SkipForward className="w-3.5 h-3.5" />
+            <span>Pass Turn</span>
           </button>
         )}
 
@@ -205,49 +220,63 @@ function UnoBoard({
             <button
               key={idx}
               onClick={() => onCatchUno(idx)}
-              className="px-4 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg border-2 border-white animate-pulse"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg border-2 border-white animate-pulse"
             >
-              🚨 GOTCHA {p.name}! (+2)
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>GOTCHA {p.name}! (+2)</span>
             </button>
           ))}
       </div>
 
-      {/* Wild Color Wheel */}
+      {/* Wild Color Wheel Modal */}
       {wildPendingIdx !== null && (
-        <div className="p-3.5 rounded-2xl bg-black/60 border border-white/25 flex flex-wrap items-center justify-center gap-2.5">
-          <span className="text-xs font-bold mr-1">Pick Color:</span>
-          {["RED", "BLUE", "GREEN", "YELLOW"].map((c) => (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-xs bg-[#0f172a] border border-white/20 rounded-3xl p-5 shadow-2xl text-center space-y-4">
+            <h4 className="text-sm font-black text-white">Choose Wild Color</h4>
+            <div className="grid grid-cols-2 gap-2.5">
+              {["RED", "BLUE", "GREEN", "YELLOW"].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    const idx = wildPendingIdx;
+                    setWildPendingIdx(null);
+                    onPlayCard(idx, c);
+                  }}
+                  className={`py-3 rounded-2xl text-xs font-black border-2 shadow-lg transition active:scale-95 ${CARD_BG[c]}`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
             <button
-              key={c}
-              onClick={() => {
-                const idx = wildPendingIdx;
-                setWildPendingIdx(null);
-                onPlayCard(idx, c);
-              }}
-              className={`px-4 py-2 rounded-xl text-xs font-black border-2 ${CARD_BG[c]}`}
+              type="button"
+              onClick={() => setWildPendingIdx(null)}
+              className="text-xs text-slate-400 hover:text-white underline"
             >
-              {c}
+              Cancel
             </button>
-          ))}
+          </div>
         </div>
       )}
 
-      {/* Fanned Bottom Hand */}
-      <div className="pt-2">
-        <p className="text-xs font-bold text-emerald-200 mb-3 text-center">
+      {/* Fanned Bottom Hand (mobile-friendly horizontal scroll fan) */}
+      <div className="pt-1">
+        <p className="text-xs font-bold text-emerald-200 mb-2 text-center">
           {players[myPlayerIndex]?.name}'s Cards ({myHand.length})
         </p>
-        <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2">
+        <div className="flex items-end overflow-x-auto pb-2 pt-5 px-3 -space-x-3 sm:-space-x-2 sm:flex-wrap sm:justify-center sm:overflow-visible sm:gap-2">
           {myHand.map((card, idx) => {
             const playable = canPlayCard(card);
             return (
-              <UnoCard
-                key={idx}
-                card={card}
-                playable={playable}
-                disabled={!playable}
-                onClick={() => handleCardClick(idx, card)}
-              />
+              <div key={idx} className="shrink-0">
+                <UnoCard
+                  card={card}
+                  playable={playable}
+                  disabled={!playable}
+                  onClick={() => handleCardClick(idx, card)}
+                />
+              </div>
             );
           })}
         </div>

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import api, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
+import { parseUtcDate } from "../utils/dateUtils";
 import {
   Activity,
   Award,
@@ -86,8 +87,8 @@ export default function ActivityFeed() {
 
   const formatTime = (timestamp) => {
     if (!timestamp) return "Just now";
-    const d = new Date(timestamp);
-    if (Number.isNaN(d.getTime())) return "Just now";
+    const d = parseUtcDate(timestamp);
+    if (!d || Number.isNaN(d.getTime())) return "Just now";
     return formatDistanceToNow(d, { addSuffix: true });
   };
 

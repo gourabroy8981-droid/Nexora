@@ -3,6 +3,7 @@ import API from "../services/api";
 import { useNavigate } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { useToast } from "../context/ToastContext";
+import { parseUtcDate } from "../utils/dateUtils";
 import {
   ArrowRight,
   Bell,
@@ -151,8 +152,8 @@ function Notifications() {
 
   const formatTime = (dateStr) => {
     if (!dateStr) return "Just now";
-    const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime())) return "Just now";
+    const d = parseUtcDate(dateStr);
+    if (!d || Number.isNaN(d.getTime())) return "Just now";
     return formatDistanceToNow(d, { addSuffix: true });
   };
 

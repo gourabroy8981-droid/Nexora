@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Crown, Dices, Home, Star } from "lucide-react";
 
 const PLAYER_THEMES = [
   { name: "Red", hex: "#e11d48", bg: "bg-rose-600", soft: "bg-rose-500/20", border: "border-rose-500", text: "text-rose-400" },
@@ -24,11 +25,11 @@ function DiceFace({ value, canRoll, rolling, onClick }) {
       disabled={!canRoll}
       onClick={onClick}
       title={canRoll ? "Tap to Roll Dice" : "Dice"}
-      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white border-2 border-slate-200 shadow-lg p-1.5 grid grid-cols-3 grid-rows-3 gap-0.5 place-items-center transition touch-manipulation select-none ${
+      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white border-2 border-slate-200 shadow-lg p-1.5 grid grid-cols-3 grid-rows-3 gap-0.5 place-items-center transition touch-manipulation select-none active:scale-95 ${
         canRoll
-          ? "ring-4 ring-amber-400/80 animate-pulse hover:scale-110 cursor-pointer"
+          ? "ring-4 ring-amber-400/90 hover:scale-105 cursor-pointer"
           : "opacity-80 cursor-default"
-      } ${rolling ? "animate-spin" : ""}`}
+      }`}
     >
       {value ? (
         Array.from({ length: 9 }).map((_, i) => (
@@ -40,7 +41,9 @@ function DiceFace({ value, canRoll, rolling, onClick }) {
           />
         ))
       ) : (
-        <span className="col-span-3 row-span-3 text-lg">🎲</span>
+        <span className={`col-span-3 row-span-3 flex items-center justify-center text-indigo-600 ${rolling ? "animate-spin" : ""}`}>
+          <Dices className="w-6 h-6" />
+        </span>
       )}
     </button>
   );
@@ -118,40 +121,45 @@ function getCellBackground(r, c) {
   return "bg-white";
 }
 
-function PlayerCornerHud({ player, theme, isTurn, dice, phase, myTurn, rolling, onRoll }) {
+function PlayerCornerHud({ player, theme, isTurn, dice, phase, myTurn, rolling, onRoll, homeCount = 0 }) {
   if (!player) return <div />;
   return (
     <div
-      className={`flex items-center gap-2.5 px-3 py-2 rounded-2xl border backdrop-blur-sm transition ${
+      className={`flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl border backdrop-blur-sm transition min-w-0 ${
         isTurn
           ? `${theme.soft} ${theme.border} ring-2 ring-amber-400 shadow-lg`
-          : "bg-slate-900/70 border-slate-700/80 opacity-80"
+          : "bg-slate-900/70 border-slate-700/80 opacity-85"
       }`}
     >
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className={`w-2.5 h-2.5 rounded-full ${theme.bg}`} />
-          <span className="text-xs sm:text-sm font-extrabold text-white truncate max-w-[110px]">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${theme.bg}`} />
+          <span className="text-[11px] sm:text-sm font-extrabold text-white truncate">
             {player.name}
           </span>
         </div>
-        <p className="text-[10px] font-semibold text-slate-300">
-          {isTurn ? (phase === "ROLL" ? "Tap Dice" : "Move Pawn") : "Waiting"}
+        <p className="text-[10px] font-semibold text-slate-300 truncate inline-flex items-center gap-1">
+          {isTurn ? (
+            phase === "ROLL" ? "Tap Dice" : phase === "NO_MOVE" ? "No Move" : "Move Pawn"
+          ) : (
+            <>
+              <Home className="w-3 h-3" />
+              <span>{homeCount}/4</span>
+            </>
+          )}
         </p>
       </div>
-      {isTurn && (
-        <DiceFace
-          value={dice}
-          canRoll={myTurn && phase === "ROLL"}
-          rolling={rolling}
-          onClick={onRoll}
-        />
-      )}
+      <DiceFace
+        value={dice}
+        canRoll={isTurn && myTurn && phase === "ROLL"}
+        rolling={isTurn && rolling}
+        onClick={onRoll}
+      />
     </div>
   );
 }
 
-function LudoBoard({ players, tokens, dice, phase, currentTurnIndex, myTurn, log, onRoll, onMoveToken }) {
+function LudoBoard({ players, tokens, dice, playerDice, phase, currentTurnIndex, myTurn, log, onRoll, onMoveToken }) {
   const [rolling, setRolling] = useState(false);
   const [displayTokens, setDisplayTokens] = useState(tokens);
   const prevTokensRef = useRef(tokens);
@@ -221,12 +229,9 @@ function LudoBoard({ players, tokens, dice, phase, currentTurnIndex, myTurn, log
   }, [tokens]);
 
   const triggerRoll = () => {
-    if (!myTurn || phase !== "ROLL" || rolling) return;
+    if (!myTurn || phase !== "ROLL") return;
     setRolling(true);
-    setTimeout(() => {
-      setRolling(false);
-      onRoll();
-    }, 320);
+    onRoll();
   };
   const cellTokens = {};
   players.forEach((_, pIdx) => {
@@ -251,31 +256,33 @@ function LudoBoard({ players, tokens, dice, phase, currentTurnIndex, myTurn, log
       </div>
 
       {/* Top Corners: Red (0) & Green (1) */}
-      <div className="w-full max-w-[520px] flex items-center justify-between gap-2">
+      <div className="w-full max-w-[min(96vw,520px)] grid grid-cols-2 gap-1.5 sm:gap-2">
         <PlayerCornerHud
           player={players[0]}
           theme={PLAYER_THEMES[0]}
           isTurn={currentTurnIndex === 0}
-          dice={dice}
+          dice={playerDice ? playerDice[0] : currentTurnIndex === 0 ? dice : null}
           phase={phase}
           myTurn={myTurn}
           rolling={rolling}
           onRoll={triggerRoll}
+          homeCount={(tokens?.[0] || []).filter((p) => p === 57).length}
         />
         <PlayerCornerHud
           player={players[1]}
           theme={PLAYER_THEMES[1]}
           isTurn={currentTurnIndex === 1}
-          dice={dice}
+          dice={playerDice ? playerDice[1] : currentTurnIndex === 1 ? dice : null}
           phase={phase}
           myTurn={myTurn}
           rolling={rolling}
           onRoll={triggerRoll}
+          homeCount={(tokens?.[1] || []).filter((p) => p === 57).length}
         />
       </div>
 
       {/* Real 15x15 Ludo King Board */}
-      <div className="w-full max-w-[520px] aspect-square p-2 rounded-2xl bg-gradient-to-br from-amber-700 via-amber-900 to-slate-900 shadow-2xl border-4 border-amber-600/70">
+      <div className="w-full max-w-[min(96vw,520px)] aspect-square p-1 sm:p-2 rounded-2xl bg-gradient-to-br from-amber-700 via-amber-900 to-slate-900 shadow-2xl border-4 border-amber-600/70">
         <div
           className="grid w-full h-full rounded-xl overflow-hidden border-2 border-slate-900"
           style={{
@@ -289,20 +296,28 @@ function LudoBoard({ players, tokens, dice, phase, currentTurnIndex, myTurn, log
             const key = `${r}-${c}`;
             const here = cellTokens[key] || [];
             const isSafe = safeCells.has(key);
+            const isCenterHome = r === 7 && c === 7;
 
             return (
               <div
                 key={key}
-                className={`relative border-[0.5px] border-slate-400/60 flex items-center justify-center ${getCellBackground(
-                  r,
-                  c
-                )}`}
+                style={
+                  isCenterHome
+                    ? {
+                        background:
+                          "conic-gradient(from -45deg, #16a34a 0deg 90deg, #eab308 90deg 180deg, #2563eb 180deg 270deg, #e11d48 270deg 360deg)",
+                      }
+                    : undefined
+                }
+                className={`relative border-[0.5px] border-slate-400/60 flex items-center justify-center ${
+                  isCenterHome ? "" : getCellBackground(r, c)
+                }`}
               >
                 {isSafe && here.length === 0 && (
-                  <span className="text-[10px] sm:text-xs text-slate-600/80 select-none">★</span>
+                  <Star className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-700/75 select-none" />
                 )}
-                {r === 7 && c === 7 && here.length === 0 && (
-                  <span className="text-sm sm:text-base select-none">👑</span>
+                {isCenterHome && here.length === 0 && (
+                  <Crown className="w-3.5 h-3.5 sm:w-5 sm:h-5 text-white drop-shadow select-none" />
                 )}
 
                 {here.length > 0 && (
@@ -322,7 +337,7 @@ function LudoBoard({ players, tokens, dice, phase, currentTurnIndex, myTurn, log
                           onClick={() => canMove && onMoveToken(tIdx)}
                           className={`rounded-full border-2 border-white shadow-[0_3px_6px_rgba(0,0,0,0.45)] transition-transform touch-manipulation ${
                             theme.bg
-                          } ${here.length > 1 ? "w-2.5 h-2.5 sm:w-3 sm:h-3" : "w-4 h-4 sm:w-5 sm:h-5"} ${
+                          } ${here.length > 1 ? "w-2 h-2 sm:w-3 sm:h-3" : "w-3.5 h-3.5 sm:w-5 sm:h-5"} ${
                             canMove
                               ? "ring-2 ring-slate-950 scale-125 animate-bounce cursor-pointer z-10"
                               : "cursor-default"
@@ -339,26 +354,28 @@ function LudoBoard({ players, tokens, dice, phase, currentTurnIndex, myTurn, log
       </div>
 
       {/* Bottom Corners: Blue (3) & Yellow (2) */}
-      <div className="w-full max-w-[520px] flex items-center justify-between gap-2">
+      <div className="w-full max-w-[min(96vw,520px)] grid grid-cols-2 gap-1.5 sm:gap-2">
         <PlayerCornerHud
           player={players[3]}
           theme={PLAYER_THEMES[3]}
           isTurn={currentTurnIndex === 3}
-          dice={dice}
+          dice={playerDice ? playerDice[3] : currentTurnIndex === 3 ? dice : null}
           phase={phase}
           myTurn={myTurn}
           rolling={rolling}
           onRoll={triggerRoll}
+          homeCount={(tokens?.[3] || []).filter((p) => p === 57).length}
         />
         <PlayerCornerHud
           player={players[2]}
           theme={PLAYER_THEMES[2]}
           isTurn={currentTurnIndex === 2}
-          dice={dice}
+          dice={playerDice ? playerDice[2] : currentTurnIndex === 2 ? dice : null}
           phase={phase}
           myTurn={myTurn}
           rolling={rolling}
           onRoll={triggerRoll}
+          homeCount={(tokens?.[2] || []).filter((p) => p === 57).length}
         />
       </div>
     </div>

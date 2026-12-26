@@ -4,6 +4,7 @@ import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import ConfirmModal from "../components/ConfirmModal";
+import { parseUtcDate } from "../utils/dateUtils";
 import {
   ArrowLeft,
   Bookmark,
@@ -32,8 +33,8 @@ function GithubIcon({ className = "w-4 h-4" }) {
 
 function formatDate(dateStr) {
   if (!dateStr) return "";
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "";
+  const d = parseUtcDate(dateStr);
+  if (!d || Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 

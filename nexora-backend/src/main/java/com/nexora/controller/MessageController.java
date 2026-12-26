@@ -6,6 +6,7 @@ import com.nexora.repository.MessageRepository;
 import com.nexora.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +21,7 @@ public class MessageController {
 
     private final MessageRepository messageRepository;
     private final UserRepository userRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     @GetMapping("/chat/{senderId}/{receiverId}")
     public List<ChatMessage> getChat(
@@ -34,9 +36,6 @@ public class MessageController {
             throw new AccessDeniedException("You are not allowed to access these messages");
         }
 
-        return messageRepository.findChatMessages(senderId, receiverId)
-                .stream()
-                .map(ChatController::toChatMessage)
-                .toList();
+        return ChatController.fetchChatMessagesLightweight(jdbcTemplate, senderId, receiverId);
     }
 }

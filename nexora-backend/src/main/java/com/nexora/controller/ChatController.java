@@ -14,6 +14,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -44,6 +45,7 @@ public class ChatController {
     private final UserRepository userRepository;
     private final OnlineUserService onlineUserService;
     private final NotificationService notificationService;
+    private final JdbcTemplate jdbcTemplate;
 
     @GetMapping("/online-users")
     public Set<Long> getOnlineUsers() {
@@ -56,40 +58,67 @@ public class ChatController {
         User currentUser = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
 
+        Long uid = currentUser.getId();
         Map<Long, Map<String, Object>> summary = new HashMap<>();
-        List<User> others = userRepository.findAll()
-                .stream()
-                .filter(u -> u.isActive()
-                        && !u.isDeleted()
-                        && u.getRole() != com.nexora.entity.Role.ADMIN
-                        && !u.getId().equals(currentUser.getId()))
-                .toList();
 
-        for (User other : others) {
-            long unread = messageRepository.countBySender_IdAndReceiver_IdAndSeenFalse(other.getId(), currentUser.getId());
-            List<Message> lastList = messageRepository.findLastMessage(currentUser.getId(), other.getId());
-            Message last = lastList.isEmpty() ? null : lastList.get(0);
+        // 1) Batch unread counts grouped by sender_id
+        jdbcTemplate.query(
+                "SELECT sender_id, COUNT(*) AS cnt FROM message WHERE receiver_id = ? AND seen = false GROUP BY sender_id",
+                rs -> {
+                    long senderId = rs.getLong("sender_id");
+                    long cnt = rs.getLong("cnt");
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("unreadCount", cnt);
+                    summary.put(senderId, item);
+                },
+                uid
+        );
 
-            if (unread > 0 || last != null) {
-                String previewText = null;
-                if (last != null) {
-                    if (last.getContent() != null && !last.getContent().isBlank()) {
-                        previewText = last.getContent();
-                    } else if ("IMAGE".equals(last.getMediaType())) {
+        // 2) Batch latest message per conversation partner in a single query
+        jdbcTemplate.query(
+                """
+                SELECT m.sender_id, m.receiver_id, m.content, m.media_type, m.file_name, m.timestamp
+                FROM message m
+                INNER JOIN (
+                    SELECT MAX(id) AS max_id
+                    FROM message
+                    WHERE sender_id = ? OR receiver_id = ?
+                    GROUP BY LEAST(sender_id, receiver_id), GREATEST(sender_id, receiver_id)
+                ) latest ON m.id = latest.max_id
+                """,
+                rs -> {
+                    long sId = rs.getLong("sender_id");
+                    long rId = rs.getLong("receiver_id");
+                    long peerId = (sId == uid) ? rId : sId;
+                    if (peerId == uid) return;
+
+                    String content = rs.getString("content");
+                    String mediaType = rs.getString("media_type");
+                    String fileName = rs.getString("file_name");
+                    java.sql.Timestamp ts = rs.getTimestamp("timestamp");
+
+                    String previewText = null;
+                    if (content != null && !content.isBlank()) {
+                        previewText = content;
+                    } else if ("IMAGE".equals(mediaType)) {
                         previewText = "📷 Photo";
-                    } else if ("VIDEO".equals(last.getMediaType())) {
+                    } else if ("VIDEO".equals(mediaType)) {
                         previewText = "🎬 Video";
-                    } else if ("FILE".equals(last.getMediaType())) {
-                        previewText = "📄 " + (last.getFileName() != null ? last.getFileName() : "Document");
+                    } else if ("FILE".equals(mediaType)) {
+                        previewText = "📄 " + (fileName != null ? fileName : "Document");
                     }
-                }
-                Map<String, Object> item = new HashMap<>();
-                item.put("unreadCount", unread);
-                item.put("lastMessage", previewText);
-                item.put("lastTimestamp", last != null ? last.getTimestamp() : null);
-                summary.put(other.getId(), item);
-            }
-        }
+
+                    Map<String, Object> item = summary.computeIfAbsent(peerId, k -> {
+                        Map<String, Object> map = new HashMap<>();
+                        map.put("unreadCount", 0L);
+                        return map;
+                    });
+                    item.put("lastMessage", previewText);
+                    item.put("lastTimestamp", ts != null ? ts.toLocalDateTime() : null);
+                },
+                uid, uid
+        );
+
         return summary;
     }
 
@@ -109,10 +138,41 @@ public class ChatController {
             throw new AccessDeniedException("You are not allowed to access these messages");
         }
 
-        return messageRepository.findChatMessages(user1, user2)
-                .stream()
-                .map(ChatController::toChatMessage)
-                .toList();
+        return fetchChatMessagesLightweight(jdbcTemplate, user1, user2);
+    }
+
+    public static List<ChatMessage> fetchChatMessagesLightweight(JdbcTemplate jdbc, Long user1, Long user2) {
+        return jdbc.query(
+                """
+                SELECT id, sender_id, receiver_id, content, media_type,
+                       CASE WHEN media_data IS NOT NULL AND OCTET_LENGTH(media_data) > 0 THEN 1 ELSE 0 END AS has_media,
+                       file_name, file_size, timestamp, seen
+                FROM message
+                WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+                ORDER BY timestamp ASC
+                """,
+                (rs, rowNum) -> {
+                    long msgId = rs.getLong("id");
+                    String type = rs.getString("media_type");
+                    boolean hasMedia = rs.getInt("has_media") == 1;
+                    java.sql.Timestamp ts = rs.getTimestamp("timestamp");
+                    long fileSize = rs.getLong("file_size");
+                    boolean hasFileSize = !rs.wasNull();
+                    return ChatMessage.builder()
+                            .id(msgId)
+                            .senderId(rs.getLong("sender_id"))
+                            .receiverId(rs.getLong("receiver_id"))
+                            .content(rs.getString("content"))
+                            .mediaType(type != null ? type : "TEXT")
+                            .mediaUrl(hasMedia ? "/api/chat/media/" + msgId : null)
+                            .fileName(rs.getString("file_name"))
+                            .fileSize(hasFileSize ? fileSize : null)
+                            .timestamp(ts != null ? ts.toLocalDateTime() : null)
+                            .seen(rs.getBoolean("seen"))
+                            .build();
+                },
+                user1, user2, user2, user1
+        );
     }
 
     public static ChatMessage toChatMessage(Message msg) {

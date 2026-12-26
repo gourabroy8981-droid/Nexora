@@ -509,7 +509,7 @@ function MultiplayerRoom() {
                   canPlay={isMyTurn && !movePending && room.status !== "FINISHED"}
                   whiteTurn={whiteTurnNow}
                   lastMove={room.state?.lastMove}
-                  onMove={(from, to) => sendMove({ from, to })}
+                  onMove={(from, to, promotion) => sendMove({ from, to, promotion })}
                 />
               </div>
             );

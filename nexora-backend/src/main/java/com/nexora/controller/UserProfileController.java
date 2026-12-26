@@ -111,7 +111,7 @@ public class UserProfileController {
         }
         return ResponseEntity.ok()
                 .contentType(mediaType)
-                .cacheControl(CacheControl.noCache().mustRevalidate())
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofMinutes(10)).cachePublic())
                 .body(user.getImageData());
     }
 

@@ -90,8 +90,25 @@ function Register() {
     setLoading(true);
     try {
       await API.post("/auth/verify-email", { email: formData.email, otp });
-      showToast("Email verified! You can now sign in.", "success");
-      navigate("/login");
+      try {
+        const loginRes = await API.post("/auth/login", {
+          email: formData.email,
+          password: formData.password,
+        });
+        const token = loginRes.data.token;
+        localStorage.setItem("token", token);
+        const payload = JSON.parse(atob(token.split(".")[1]));
+        if (payload?.role) {
+          localStorage.setItem("role", payload.role);
+        }
+        const profileRes = await API.get("/users/me");
+        localStorage.setItem("userId", profileRes.data.id);
+        showToast("Email verified! Welcome to Nexora.", "success");
+        navigate("/dashboard");
+      } catch {
+        showToast("Email verified! You can now sign in.", "success");
+        navigate("/login");
+      }
     } catch (error) {
       showToast(error.response?.data?.message || "Invalid or expired OTP", "error");
     } finally {

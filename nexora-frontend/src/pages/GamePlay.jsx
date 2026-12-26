@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
+import { ArrowLeft, Trophy } from "lucide-react";
 import { GAMES_CATALOG } from "./games/gamesCatalog";
 
 const SnakeGame = lazy(() => import("./games/SnakeGame"));
@@ -85,9 +86,10 @@ function GamePlay() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate("/games")}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
             >
-              ← Arcade
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Arcade</span>
             </button>
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
               <span>{game.icon}</span>
@@ -113,8 +115,9 @@ function GamePlay() {
           </div>
 
           <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white mb-3">
-              🏆 Top Players
+            <h2 className="inline-flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white mb-3">
+              <Trophy className="w-4 h-4 text-amber-500" />
+              <span>Top Players</span>
             </h2>
             {leaderboard.length === 0 ? (
               <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">

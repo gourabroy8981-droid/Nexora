@@ -121,7 +121,7 @@ function getPseudoMoves(board, from, whiteTurn, lastMove = "", includeCastling =
   return moves;
 }
 
-export function applyChessMove(board, from, to) {
+export function applyChessMove(board, from, to, promotion = "q") {
   const next = [...board];
   let piece = next[from];
   const r1 = Math.floor(from / 8);
@@ -145,11 +145,53 @@ export function applyChessMove(board, from, to) {
     }
   }
 
-  if (piece === "P" && r2 === 0) piece = "Q";
-  if (piece === "p" && r2 === 7) piece = "q";
+  const promoChar = ["q", "r", "b", "n"].includes(String(promotion).toLowerCase())
+    ? String(promotion).toLowerCase()
+    : "q";
+  if (piece === "P" && r2 === 0) piece = promoChar.toUpperCase();
+  if (piece === "p" && r2 === 7) piece = promoChar.toLowerCase();
   next[to] = piece;
   next[from] = "";
   return next;
+}
+
+const PIECE_VALUES = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+const BASE_COUNTS = { q: 1, r: 2, b: 2, n: 2, p: 8 };
+
+function getCapturedSummary(board) {
+  const whiteLeft = { q: 0, r: 0, b: 0, n: 0, p: 0 };
+  const blackLeft = { q: 0, r: 0, b: 0, n: 0, p: 0 };
+  let whitePts = 0;
+  let blackPts = 0;
+
+  for (const p of board) {
+    if (!p) continue;
+    const t = p.toLowerCase();
+    if (PIECE_VALUES[t]) {
+      if (isWhitePiece(p)) {
+        whiteLeft[t]++;
+        whitePts += PIECE_VALUES[t];
+      } else {
+        blackLeft[t]++;
+        blackPts += PIECE_VALUES[t];
+      }
+    }
+  }
+
+  const capturedByWhite = [];
+  const capturedByBlack = [];
+  for (const t of ["q", "r", "b", "n", "p"]) {
+    const lostBlack = Math.max(0, BASE_COUNTS[t] - blackLeft[t]);
+    for (let i = 0; i < lostBlack; i++) capturedByWhite.push(t);
+    const lostWhite = Math.max(0, BASE_COUNTS[t] - whiteLeft[t]);
+    for (let i = 0; i < lostWhite; i++) capturedByBlack.push(t.toUpperCase());
+  }
+
+  return {
+    capturedByWhite,
+    capturedByBlack,
+    whiteAdvantage: whitePts - blackPts,
+  };
 }
 
 export function isKingInCheck(board, whiteKing) {
@@ -193,16 +235,28 @@ export function getChessStatus(board, whiteTurn, lastMove = "") {
 
 function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
   const [selected, setSelected] = useState(null);
+  const [flipped, setFlipped] = useState(false);
+  const [pendingPromotion, setPendingPromotion] = useState(null);
   const legalTargets = selected !== null && canPlay ? getLegalChessMoves(board, selected, whiteTurn, lastMove) : [];
   const [lmFrom, lmTo] = lastMove ? lastMove.split("-").map(Number) : [-1, -1];
   const checkedKingIdx = isKingInCheck(board, whiteTurn)
     ? board.indexOf(whiteTurn ? "K" : "k")
     : -1;
+  const { capturedByWhite, capturedByBlack, whiteAdvantage } = getCapturedSummary(board);
 
   const handleSquareClick = (idx) => {
-    if (!canPlay) return;
+    if (!canPlay || pendingPromotion) return;
     if (selected !== null && legalTargets.includes(idx)) {
       const from = selected;
+      const movingPiece = board[from];
+      const targetRow = Math.floor(idx / 8);
+      if (
+        (movingPiece === "P" && targetRow === 0) ||
+        (movingPiece === "p" && targetRow === 7)
+      ) {
+        setPendingPromotion({ from, to: idx, isWhite: movingPiece === "P" });
+        return;
+      }
       setSelected(null);
       onMove(from, idx);
       return;
@@ -215,15 +269,50 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
     }
   };
 
+  const renderOrder = flipped
+    ? Array.from({ length: 64 }, (_, i) => 63 - i)
+    : Array.from({ length: 64 }, (_, i) => i);
+
+  const topCaptured = flipped ? capturedByWhite : capturedByBlack;
+  const bottomCaptured = flipped ? capturedByBlack : capturedByWhite;
+  const topAdv = flipped ? whiteAdvantage : -whiteAdvantage;
+  const bottomAdv = -topAdv;
+
   return (
-    <div className="w-full max-w-[480px] sm:max-w-[520px] select-none">
+    <div className="w-full max-w-[min(95vw,500px)] select-none space-y-2">
+      {/* Top Captured Bar + Flip */}
+      <div className="flex items-center justify-between gap-2 px-1 min-h-[24px]">
+        <div className="flex items-center gap-1 flex-wrap text-sm sm:text-base text-slate-700 dark:text-slate-200">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mr-1">
+            {flipped ? "White:" : "Black:"}
+          </span>
+          {topCaptured.map((p, i) => (
+            <span key={i} className="leading-none opacity-90">{PIECE_GLYPHS[p]}</span>
+          ))}
+          {topAdv > 0 && (
+            <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold">
+              +{topAdv}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setFlipped((f) => !f)}
+          className="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700 transition shrink-0"
+          title="Flip Board"
+        >
+          ⇅ Flip
+        </button>
+      </div>
+
       {/* 3D Beveled Wooden Tournament Frame */}
       <div
-        className="p-3 sm:p-4 rounded-2xl bg-gradient-to-b from-[#6e4526] via-[#4b2b14] to-[#2c1708] border-t border-amber-300/25 border-x border-[#59351a] border-b-[10px] border-b-[#1e0f05] shadow-[0_24px_55px_rgba(0,0,0,0.72)] aspect-square"
+        className="relative p-1.5 sm:p-3.5 rounded-2xl bg-gradient-to-b from-[#6e4526] via-[#4b2b14] to-[#2c1708] border-t border-amber-300/25 border-x border-[#59351a] border-b-[8px] sm:border-b-[10px] border-b-[#1e0f05] shadow-[0_20px_50px_rgba(0,0,0,0.65)] aspect-square"
       >
-        <div className="p-1 rounded-lg bg-[#2a1507] ring-1 ring-amber-400/35 w-full h-full shadow-[inset_0_3px_10px_rgba(0,0,0,0.8)]">
+        <div className="p-0.5 sm:p-1 rounded-lg bg-[#2a1507] ring-1 ring-amber-400/35 w-full h-full shadow-[inset_0_3px_10px_rgba(0,0,0,0.8)]">
           <div className="grid grid-cols-8 grid-rows-8 w-full h-full rounded overflow-hidden">
-            {board.map((piece, idx) => {
+            {renderOrder.map((idx) => {
+              const piece = board[idx];
               const r = Math.floor(idx / 8);
               const c = idx % 8;
               const isDark = (r + c) % 2 === 1;
@@ -231,14 +320,16 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
               const isLegal = legalTargets.includes(idx);
               const isLast = idx === lmFrom || idx === lmTo;
               const isCheckedKing = idx === checkedKingIdx;
-              const fileLabel = r === 7 ? String.fromCharCode(97 + c) : null;
-              const rankLabel = c === 0 ? String(8 - r) : null;
+              const isBottomRow = flipped ? r === 0 : r === 7;
+              const isLeftCol = flipped ? c === 7 : c === 0;
+              const fileLabel = isBottomRow ? String.fromCharCode(97 + c) : null;
+              const rankLabel = isLeftCol ? String(8 - r) : null;
 
               return (
                 <button
                   key={idx}
                   onClick={() => handleSquareClick(idx)}
-                  className={`relative w-full h-full aspect-square flex items-center justify-center text-2xl sm:text-3xl md:text-4xl leading-none transition-all duration-150 touch-manipulation ${
+                  className={`relative w-full h-full aspect-square flex items-center justify-center text-[clamp(20px,7vw,38px)] leading-none transition-all duration-150 touch-manipulation ${
                     isCheckedKing
                       ? "bg-rose-600/90 ring-2 ring-inset ring-rose-200 animate-pulse"
                       : isSelected
@@ -254,7 +345,7 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
                 >
                   {rankLabel && (
                     <span
-                      className={`absolute top-0.5 left-1 text-[9px] font-bold leading-none ${
+                      className={`absolute top-0.5 left-0.5 sm:left-1 text-[8px] sm:text-[9px] font-bold leading-none ${
                         isDark ? "text-[#f0d9b5]" : "text-[#9c6f49]"
                       }`}
                     >
@@ -263,7 +354,7 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
                   )}
                   {fileLabel && (
                     <span
-                      className={`absolute bottom-0.5 right-1 text-[9px] font-bold leading-none ${
+                      className={`absolute bottom-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[9px] font-bold leading-none ${
                         isDark ? "text-[#f0d9b5]" : "text-[#9c6f49]"
                       }`}
                     >
@@ -287,8 +378,8 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
                     <span
                       className={`absolute rounded-full pointer-events-none ${
                         piece
-                          ? "inset-1 border-[3px] border-emerald-600/85 shadow-sm"
-                          : "w-3 h-3 sm:w-3.5 sm:h-3.5 bg-slate-900/35"
+                          ? "inset-0.5 sm:inset-1 border-[3px] border-emerald-600/85 shadow-sm"
+                          : "w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-slate-900/35"
                       }`}
                     />
                   )}
@@ -297,6 +388,59 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
             })}
           </div>
         </div>
+
+        {/* Pawn Promotion Picker Overlay */}
+        {pendingPromotion && (
+          <div className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm rounded-2xl flex flex-col items-center justify-center p-4 gap-3">
+            <p className="text-xs sm:text-sm font-extrabold text-white">
+              Promote Pawn To:
+            </p>
+            <div className="grid grid-cols-4 gap-2">
+              {["q", "r", "b", "n"].map((promo) => {
+                const glyphKey = pendingPromotion.isWhite ? promo.toUpperCase() : promo;
+                const label = { q: "Queen", r: "Rook", b: "Bishop", n: "Knight" }[promo];
+                return (
+                  <button
+                    key={promo}
+                    type="button"
+                    onClick={() => {
+                      const { from, to } = pendingPromotion;
+                      setPendingPromotion(null);
+                      setSelected(null);
+                      onMove(from, to, promo);
+                    }}
+                    className="flex flex-col items-center gap-1 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-amber-500/30 border border-white/25 text-white transition"
+                  >
+                    <span className="text-2xl sm:text-3xl leading-none">{PIECE_GLYPHS[glyphKey]}</span>
+                    <span className="text-[10px] font-bold">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingPromotion(null)}
+              className="text-xs text-slate-300 hover:text-white underline"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Captured Bar */}
+      <div className="flex items-center gap-1 flex-wrap px-1 min-h-[22px] text-sm sm:text-base text-slate-700 dark:text-slate-200">
+        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mr-1">
+          {flipped ? "Black:" : "White:"}
+        </span>
+        {bottomCaptured.map((p, i) => (
+          <span key={i} className="leading-none opacity-90">{PIECE_GLYPHS[p]}</span>
+        ))}
+        {bottomAdv > 0 && (
+          <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold">
+            +{bottomAdv}
+          </span>
+        )}
       </div>
     </div>
   );

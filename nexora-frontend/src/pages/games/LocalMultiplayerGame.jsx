@@ -11,6 +11,17 @@ import ChessBoard, {
 } from "./ChessBoard";
 import ConfettiBurst from "./ConfettiBurst";
 import { useGameFullscreen } from "./useFullscreen";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bot,
+  Flag,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  Trophy,
+  Users,
+} from "lucide-react";
 
 function LocalTicTacToe({ mode }) {
   const [board, setBoard] = useState(Array(9).fill(null));
@@ -251,12 +262,32 @@ function LocalConnect4({ mode }) {
         </div>
       </div>
 
-      <button
-        onClick={reset}
-        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold"
-      >
-        New Game
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={reset}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>New Game</span>
+        </button>
+        {!winner && gameStatus !== "STALEMATE" && (
+          <button
+            onClick={() =>
+              setWinner(
+                whiteTurn
+                  ? mode === "ai"
+                    ? "AI (Black) — White Resigned"
+                    : "Black (Player 2) — White Resigned"
+                  : "White (Player 1) — Black Resigned"
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-semibold"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>Resign</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -471,10 +502,10 @@ function LocalChess({ mode }) {
     }
   };
 
-  const handleMove = (from, to) => {
+  const handleMove = (from, to, promotion = "q") => {
     if (winner || gameStatus === "STALEMATE" || aiThinking) return;
     const moveKey = `${from}-${to}`;
-    const next = applyChessMove(board, from, to);
+    const next = applyChessMove(board, from, to, promotion);
     setLastMove(moveKey);
     setBoard(next);
 
@@ -547,20 +578,29 @@ function LocalChess({ mode }) {
     <div className="flex flex-col items-center space-y-4 w-full">
       <ConfettiBurst active={Boolean(winner)} />
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-          {winner
-            ? `🏆 ${winner}`
-            : gameStatus === "STALEMATE"
-            ? "🤝 Stalemate! Match Draw!"
-            : aiThinking
-            ? "🤖 AI is thinking..."
-            : whiteTurn
-            ? "White's Turn (Player 1)"
-            : "Black's Turn (Player 2)"}
+        <p className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700 dark:text-slate-200">
+          {winner ? (
+            <>
+              <Trophy className="w-4 h-4 text-amber-500" />
+              <span>{winner}</span>
+            </>
+          ) : gameStatus === "STALEMATE" ? (
+            <span>Stalemate! Match Draw!</span>
+          ) : aiThinking ? (
+            <>
+              <Bot className="w-4 h-4 text-indigo-500 animate-pulse" />
+              <span>AI is thinking...</span>
+            </>
+          ) : whiteTurn ? (
+            <span>White&apos;s Turn (Player 1)</span>
+          ) : (
+            <span>Black&apos;s Turn (Player 2)</span>
+          )}
         </p>
         {!winner && gameStatus !== "STALEMATE" && inCheckNow && (
-          <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black animate-pulse">
-            ⚠️ CHECK!
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black animate-pulse">
+            <AlertTriangle className="w-3 h-3" />
+            <span>CHECK!</span>
           </span>
         )}
       </div>
@@ -571,12 +611,32 @@ function LocalChess({ mode }) {
         lastMove={lastMove}
         onMove={handleMove}
       />
-      <button
-        onClick={reset}
-        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold"
-      >
-        New Game
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={reset}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>New Game</span>
+        </button>
+        {!winner && gameStatus !== "STALEMATE" && (
+          <button
+            onClick={() =>
+              setWinner(
+                whiteTurn
+                  ? mode === "ai"
+                    ? "AI (Black) — White Resigned"
+                    : "Black (Player 2) — White Resigned"
+                  : "White (Player 1) — Black Resigned"
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-semibold"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>Resign</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -602,38 +662,41 @@ function LocalMultiplayerGame() {
   return (
     <div
       ref={containerRef}
-      className={`min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] px-4 sm:px-6 py-5 transition-colors overflow-y-auto ${
+      className={`min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] px-2.5 sm:px-6 py-3.5 sm:py-5 transition-colors overflow-y-auto overflow-x-hidden ${
         isFullscreen ? "fixed inset-0 z-50" : ""
       }`}
     >
       <div className="max-w-3xl mx-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-4 sm:mb-5">
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate("/games?tab=multiplayer")}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
             >
-              ← Arcade
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Arcade</span>
             </button>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white">
               {game.icon} {game.title}
             </h1>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
-              {mode === "ai" ? "🤖 vs AI" : "👥 2P Local"}
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
+              {mode === "ai" ? <Bot className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
+              <span>{mode === "ai" ? "vs AI" : "2P Local"}</span>
             </span>
             <button
               onClick={toggleFullscreen}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
             >
-              {isFullscreen ? "✕ Exit Full" : "⛶ Fullscreen"}
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
             </button>
           </div>
         </div>
 
-        <div className={slug === "chess" ? "flex justify-center w-full" : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm"}>
+        <div className={slug === "chess" ? "flex justify-center w-full" : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-6 shadow-sm"}>
           {slug === "multi-ttt" && <LocalTicTacToe key={mode} mode={mode} />}
           {slug === "connect-4" && <LocalConnect4 key={mode} mode={mode} />}
           {slug === "typer-battle" && <LocalTyperBattle key={mode} mode={mode} />}

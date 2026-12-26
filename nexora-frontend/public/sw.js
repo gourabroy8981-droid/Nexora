@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexora-pwa-v1";
+const CACHE_NAME = "nexora-pwa-v2";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -20,13 +20,35 @@ self.addEventListener("fetch", (event) => {
   // Never cache API, WebSocket, or non-GET requests
   if (
     request.method !== "GET" ||
+    url.origin !== self.location.origin ||
     url.pathname.startsWith("/api") ||
     url.pathname.startsWith("/ws")
   ) {
     return;
   }
 
-  // Network-first for app shell & static assets
+  // Cache-First for immutable Vite /assets/* bundles & static icons
+  if (
+    url.pathname.startsWith("/assets/") ||
+    /\.(png|svg|ico|woff2?)$/i.test(url.pathname)
+  ) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((res) => {
+            if (res && res.status === 200) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return res;
+          })
+      )
+    );
+    return;
+  }
+
+  // Network-first for HTML app shell
   event.respondWith(
     fetch(request)
       .then((res) => {

@@ -4,6 +4,7 @@ import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import ConfirmModal from "../components/ConfirmModal";
+import { parseUtcDate } from "../utils/dateUtils";
 import {
   Bookmark,
   Film,
@@ -26,7 +27,9 @@ import {
 
 function formatTimeAgo(iso) {
   if (!iso) return "";
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  const d = parseUtcDate(iso);
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
   if (diffSec < 60) return "just now";
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
@@ -105,7 +108,7 @@ function ReelVideoPlayer({ src, onDoubleTapLike }) {
       <button
         type="button"
         onClick={() => setMuted((m) => !m)}
-        className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/65 text-white text-xs font-bold backdrop-blur-sm"
+        className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 text-white text-xs font-bold sm:backdrop-blur-sm"
       >
         {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
         {muted ? "Muted" : "Sound"}
@@ -438,7 +441,7 @@ function PostsFeed() {
   const isReelsMode = filterType === "VIDEO";
 
   return (
-    <div className="min-h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-6 sm:py-8 px-4 sm:px-6 transition-colors">
+    <div className="min-h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-4 sm:py-8 px-3 sm:px-6 transition-colors overflow-x-hidden">
       <div className="max-w-3xl mx-auto space-y-5">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">

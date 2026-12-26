@@ -84,8 +84,8 @@ function Games() {
   const filteredParty = useMemo(() => filterList(PARTY_GAMES_CATALOG), [search]);
 
   return (
-    <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] px-4 sm:px-6 py-6 md:py-8 transition-colors">
-      <div className="max-w-6xl mx-auto space-y-6">
+    <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] px-3 sm:px-6 py-4 sm:py-8 transition-colors">
+      <div className="max-w-6xl mx-auto space-y-5 sm:space-y-6">
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -123,42 +123,42 @@ function Games() {
 
         {/* Mode Tabs + Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800/80 w-fit gap-1">
+          <div className="grid grid-cols-3 sm:inline-flex p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800/80 w-full sm:w-fit gap-1">
             <button
               type="button"
               onClick={() => setMode("single")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-sm font-bold transition truncate ${
                 mode === "single"
                   ? "bg-white dark:bg-[#111827] text-indigo-600 dark:text-indigo-400 shadow-sm"
                   : "text-slate-600 dark:text-slate-300"
               }`}
             >
-              <Gamepad2 className="w-4 h-4" />
-              Single ({GAMES_CATALOG.length})
+              <Gamepad2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">Single ({GAMES_CATALOG.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setMode("multiplayer")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-sm font-bold transition truncate ${
                 mode === "multiplayer"
                   ? "bg-white dark:bg-[#111827] text-emerald-600 dark:text-emerald-400 shadow-sm"
                   : "text-slate-600 dark:text-slate-300"
               }`}
             >
-              <Swords className="w-4 h-4" />
-              1v1 ({MULTIPLAYER_GAMES_CATALOG.length})
+              <Swords className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">1v1 ({MULTIPLAYER_GAMES_CATALOG.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setMode("party")}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${
+              className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-sm font-bold transition truncate ${
                 mode === "party"
                   ? "bg-white dark:bg-[#111827] text-amber-600 dark:text-amber-400 shadow-sm"
                   : "text-slate-600 dark:text-slate-300"
               }`}
             >
-              <PartyPopper className="w-4 h-4" />
-              Party 2–6P ({PARTY_GAMES_CATALOG.length})
+              <PartyPopper className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">Party ({PARTY_GAMES_CATALOG.length})</span>
             </button>
           </div>
 

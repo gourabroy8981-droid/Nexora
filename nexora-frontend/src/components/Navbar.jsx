@@ -99,7 +99,7 @@ function Navbar({ children }) {
 
   useEffect(() => {
     loadNavbarData();
-  }, [location.pathname, token]);
+  }, [token]);
 
   const refreshMsgCount = () => {
     if (!localStorage.getItem("token")) return;
@@ -410,8 +410,14 @@ function Navbar({ children }) {
     );
   };
 
+  const isChatRoute = location.pathname.startsWith("/chat");
+
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] dark:bg-[#090D16] transition-colors">
+    <div
+      className={`${
+        isChatRoute ? "h-dvh overflow-hidden" : "min-h-screen"
+      } flex bg-[#F8FAFC] dark:bg-[#090D16] transition-colors`}
+    >
       {/* DESKTOP SIDEBAR */}
       <aside
         className={`hidden lg:block fixed inset-y-0 left-0 z-40 transition-all duration-200 ${
@@ -436,12 +442,14 @@ function Navbar({ children }) {
 
       {/* MAIN WORKSPACE COLUMN */}
       <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+        className={`flex-1 flex flex-col min-w-0 ${
+          isChatRoute ? "h-dvh overflow-hidden" : ""
+        } transition-all duration-200 ${
           collapsed ? "lg:pl-20" : "lg:pl-64"
         }`}
       >
         {/* TOP HEADER BAR */}
-        <header className="h-16 sticky top-0 z-30 bg-white/85 dark:bg-[#0F1624]/85 backdrop-blur-xl border-b border-slate-200/90 dark:border-slate-800/90 px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="h-16 shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-[#0F1624]/95 sm:backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800/90 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
@@ -493,12 +501,20 @@ function Navbar({ children }) {
         </header>
 
         {/* PAGE CONTENT */}
-        <main className="flex-1 min-w-0 min-h-[calc(100dvh-64px)] pb-20 sm:pb-0">{children}</main>
+        <main
+          className={`flex-1 min-w-0 ${
+            isChatRoute
+              ? "min-h-0 pb-[58px] sm:pb-0 overflow-hidden"
+              : "min-h-[calc(100dvh-64px)] pb-20 sm:pb-0"
+          }`}
+        >
+          {children}
+        </main>
 
         <InstallAppModal open={showGuide} onClose={() => setShowGuide(false)} />
 
         {/* MOBILE BOTTOM NAVIGATION BAR */}
-        <nav className="fixed bottom-0 left-0 right-0 z-30 flex sm:!hidden items-center justify-around bg-white/95 dark:bg-[#0F1624]/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 px-2 py-1.5">
+        <nav className="fixed bottom-0 left-0 right-0 h-[58px] z-30 flex sm:!hidden items-center justify-around bg-white dark:bg-[#0F1624] border-t border-slate-200 dark:border-slate-800 px-2 py-1">
           {[
             { label: "Projects", path: "/projects", icon: "projects" },
             { label: "Posts", path: "/posts", icon: "posts" },

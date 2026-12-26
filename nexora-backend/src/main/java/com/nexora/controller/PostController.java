@@ -171,6 +171,7 @@ public class PostController {
 
         return ResponseEntity.ok()
                 .contentType(mediaType)
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(7)).cachePublic())
                 .header(HttpHeaders.ACCEPT_RANGES, "bytes")
                 .contentLength(total)
                 .body(data);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ArrowLeft, Bot, Maximize2, Minimize2, RotateCcw, Trophy, Users } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PARTY_GAMES_CATALOG } from "./gamesCatalog";
 import LudoBoard from "./LudoBoard";
@@ -78,10 +79,13 @@ function PartyLocalGame() {
   // Ludo state
   const [tokens, setTokens] = useState(() => Array.from({ length: count }, () => [-1, -1, -1, -1]));
   const [dice, setDice] = useState(null);
+  const [playerDice, setPlayerDice] = useState(() => Array(count).fill(null));
   const [ludoPhase, setLudoPhase] = useState("ROLL");
+  const [consecutiveSixes, setConsecutiveSixes] = useState(0);
   const [log, setLog] = useState("Match started!");
 
   // UNO state
+  const [canPassAfterDraw, setCanPassAfterDraw] = useState(false);
   const [unoState, setUnoState] = useState(() => {
     const deck = buildUnoDeck();
     const hands = Array.from({ length: count }, () => deck.splice(0, 7));
@@ -109,7 +113,10 @@ function PartyLocalGame() {
     setWinner(null);
     setTokens(Array.from({ length: nextCount }, () => [-1, -1, -1, -1]));
     setDice(null);
+    setPlayerDice(Array(nextCount).fill(null));
     setLudoPhase("ROLL");
+    setConsecutiveSixes(0);
+    setCanPassAfterDraw(false);
     setLog("Match started!");
     const deck = buildUnoDeck();
     const hands = Array.from({ length: nextCount }, () => deck.splice(0, 7));
@@ -136,11 +143,13 @@ function PartyLocalGame() {
   // Smart realistic Bot automation for Ludo & UNO (Carrom Bot animates on CarromBoard)
   useEffect(() => {
     if (winner || !players[turn]?.isBot || slug === "carrom") return;
+    if (slug === "ludo" && ludoPhase === "NO_MOVE") return;
+    const delayMs = slug === "ludo" ? 950 : 1800;
     const timer = setTimeout(() => {
       if (slug === "ludo") {
         if (ludoPhase === "ROLL") {
           handleLudoRoll();
-        } else {
+        } else if (ludoPhase === "MOVE") {
           const myTokens = tokens[turn];
           // Smart priority: 1) capture opponent, 2) reach Home (57), 3) unlock from base on 6, 4) furthest active token
           let bestIdx = myTokens.findIndex((p) => {
@@ -198,20 +207,50 @@ function PartyLocalGame() {
           handleUnoDraw();
         }
       }
-    }, 2100);
+    }, delayMs);
     return () => clearTimeout(timer);
   }, [turn, ludoPhase, dice, winner, slug, players, tokens, unoState]);
+
+  const advanceLudoTurn = (nextIdx) => {
+    setDice(null);
+    setLudoPhase("ROLL");
+    setPlayerDice((prev) => {
+      const copy = [...prev];
+      copy[nextIdx] = null;
+      return copy;
+    });
+    setTurn(nextIdx);
+  };
 
   const handleLudoRoll = () => {
     if (winner || ludoPhase !== "ROLL") return;
     const d = Math.floor(Math.random() * 6) + 1;
     setDice(d);
+    setPlayerDice((prev) => {
+      const copy = [...prev];
+      copy[turn] = d;
+      return copy;
+    });
+
+    if (d === 6 && consecutiveSixes >= 2) {
+      setConsecutiveSixes(0);
+      setLudoPhase("NO_MOVE");
+      const nxt = (turn + 1) % players.length;
+      setLog(`${players[turn].name} rolled three 6s in a row! Turn forfeited → ${players[nxt].name}`);
+      setTimeout(() => advanceLudoTurn(nxt), 850);
+      return;
+    }
+
     const myTokens = tokens[turn];
     const canMove = myTokens.some((p) => (p === -1 && d === 6) || (p >= 0 && p < 57 && p + d <= 57));
     if (!canMove) {
+      setConsecutiveSixes(0);
+      setLudoPhase("NO_MOVE");
+      const nxt = (turn + 1) % players.length;
       setLog(`${players[turn].name} rolled ${d} (no moves).`);
-      setTurn((turn + 1) % players.length);
+      setTimeout(() => advanceLudoTurn(nxt), 750);
     } else {
+      setConsecutiveSixes(d === 6 ? consecutiveSixes + 1 : 0);
       setLudoPhase("MOVE");
       setLog(`${players[turn].name} rolled ${d}! Pick a token.`);
     }
@@ -251,12 +290,25 @@ function PartyLocalGame() {
     }
     setLudoPhase("ROLL");
     if (capturedName) {
-      setLog(`💥 ${players[turn].name} captured ${capturedName}'s token! Bonus roll!`);
+      setDice(null);
+      setPlayerDice((prev) => {
+        const copy = [...prev];
+        copy[turn] = null;
+        return copy;
+      });
+      setLog(`${players[turn].name} captured ${capturedName}'s token! Bonus roll!`);
     } else if (dice === 6) {
-      setLog(`🎲 ${players[turn].name} rolled 6 and rolls again!`);
+      setDice(null);
+      setPlayerDice((prev) => {
+        const copy = [...prev];
+        copy[turn] = null;
+        return copy;
+      });
+      setLog(`${players[turn].name} rolled 6 and rolls again!`);
     } else {
+      setConsecutiveSixes(0);
       const nxt = (turn + 1) % players.length;
-      setTurn(nxt);
+      advanceLudoTurn(nxt);
       setLog(`${players[turn].name} moved ${dice} → ${players[nxt].name}'s turn.`);
     }
   };
@@ -283,22 +335,42 @@ function PartyLocalGame() {
   };
 
   const handleUnoDraw = () => {
-    if (winner) return;
-    setUnoState((prev) => {
-      const deck = prev.deck.length ? [...prev.deck] : buildUnoDeck();
-      const hands = prev.hands.map((h) => [...h]);
-      hands[turn].push(deck.shift());
-      const unoSafe = [...(prev.unoSafe || Array(players.length).fill(false))];
-      unoSafe[turn] = false;
-      return { ...prev, deck, hands, unoSafe };
-    });
+    if (winner || canPassAfterDraw) return;
+    const deck = unoState.deck.length ? [...unoState.deck] : buildUnoDeck();
+    const drawn = deck.shift();
+    const hands = unoState.hands.map((h) => [...h]);
+    hands[turn].push(drawn);
+    const unoSafe = [...(unoState.unoSafe || Array(players.length).fill(false))];
+    unoSafe[turn] = false;
+    setUnoState((prev) => ({ ...prev, deck, hands, unoSafe }));
+
+    const isPlayable =
+      drawn &&
+      (drawn.color === "WILD" ||
+        drawn.color === unoState.activeColor ||
+        drawn.value === unoState.topCard.value);
+
+    if (isPlayable && !players[turn]?.isBot) {
+      setCanPassAfterDraw(true);
+      setLog(`${players[turn].name} drew a playable card! Play it or Pass Turn.`);
+    } else {
+      const nxt = ((turn + unoState.direction) % players.length + players.length) % players.length;
+      setLog(`${players[turn].name} drew a card.`);
+      setTurn(nxt);
+    }
+  };
+
+  const handleUnoPassTurn = () => {
+    if (!canPassAfterDraw || winner) return;
+    setCanPassAfterDraw(false);
     const nxt = ((turn + unoState.direction) % players.length + players.length) % players.length;
-    setLog(`${players[turn].name} drew a card.`);
+    setLog(`${players[turn].name} passed turn → ${players[nxt].name}.`);
     setTurn(nxt);
   };
 
   const handleUnoPlay = (cardIdx, chosenColor) => {
     if (winner) return;
+    setCanPassAfterDraw(false);
     const hand = [...unoState.hands[turn]];
     const card = hand[cardIdx];
     if (!card) return;
@@ -401,7 +473,7 @@ function PartyLocalGame() {
   return (
     <div
       ref={containerRef}
-      className={`min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] px-4 sm:px-6 py-5 transition-colors overflow-y-auto ${
+      className={`min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] px-2.5 sm:px-6 py-3.5 sm:py-5 transition-colors overflow-y-auto overflow-x-hidden ${
         isFullscreen ? "fixed inset-0 z-50" : ""
       }`}
     >
@@ -410,25 +482,28 @@ function PartyLocalGame() {
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate("/games?tab=party")}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
             >
-              ← Arcade
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Arcade</span>
             </button>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white">
               {game.icon} {game.title} ({count}P)
             </h1>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
-              {mode === "ai" ? "🤖 vs Smart Bots" : "👥 Pass & Play"}
-              {teamMode ? " • 2v2 Team Up" : ""}
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
+              {mode === "ai" ? <Bot className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
+              <span>{mode === "ai" ? "vs Smart Bots" : "Pass & Play"}</span>
+              {teamMode ? " • 2v2" : ""}
             </span>
             <button
               onClick={toggleFullscreen}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
-              {isFullscreen ? "✕ Exit Full" : "⛶ Fullscreen"}
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
             </button>
           </div>
         </div>
@@ -436,15 +511,17 @@ function PartyLocalGame() {
         <div className="w-full">
           <ConfettiBurst active={Boolean(winner)} />
           {winner && (
-            <div className="mb-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/40 flex items-center justify-between">
-              <span className="font-extrabold text-amber-800 dark:text-amber-200">
-                🏆 {winner} Won the Party Match!
+            <div className="mb-4 p-3.5 sm:p-4 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 font-extrabold text-sm text-amber-800 dark:text-amber-200">
+                <Trophy className="w-4 h-4 shrink-0" />
+                <span>{winner} Won the Party Match!</span>
               </span>
               <button
                 onClick={() => resetAll(mode, count)}
-                className="px-4 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs"
               >
-                🔄 Play Again
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Play Again</span>
               </button>
             </div>
           )}
@@ -454,6 +531,7 @@ function PartyLocalGame() {
               players={players}
               tokens={tokens}
               dice={dice}
+              playerDice={playerDice}
               phase={ludoPhase}
               currentTurnIndex={turn}
               myTurn={isHumanTurn}
@@ -474,9 +552,11 @@ function PartyLocalGame() {
               myPlayerIndex={mode === "ai" ? 0 : turn}
               myTurn={isHumanTurn}
               unoSafe={unoState.unoSafe}
+              canPassAfterDraw={canPassAfterDraw}
               log={log}
               onPlayCard={handleUnoPlay}
               onDrawCard={handleUnoDraw}
+              onPassTurn={handleUnoPassTurn}
               onCallUno={() => handleCallUno(mode === "ai" ? 0 : turn)}
               onCatchUno={handleCatchUno}
             />

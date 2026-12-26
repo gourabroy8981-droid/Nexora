@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -53,6 +54,7 @@ public class UserService {
     private final NotificationService notificationService;
     private final ActivityService activityService;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    private final JdbcTemplate jdbcTemplate;
 
     @Value("${app.google.client-id:}")
     private String googleClientId;
@@ -62,6 +64,12 @@ public class UserService {
 
     @Value("${spring.mail.username:}")
     private String mailUsername;
+
+    @Value("${app.mail.brevo-api-key:}")
+    private String brevoApiKey;
+
+    @Value("${app.mail.from:}")
+    private String mailFrom;
 
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
 
@@ -91,6 +99,44 @@ public class UserService {
     }
 
     private void sendOtpMail(String toEmail, String subject, String text, String devLabel, String otp) {
+        String heading = subject.toLowerCase().contains("reset")
+                ? "Reset Your Password"
+                : "Verify Your Email";
+
+        // 1) Prefer Brevo HTTPS API (works on Render free tier where outbound SMTP ports are blocked)
+        if (brevoApiKey != null && !brevoApiKey.isBlank()) {
+            try {
+                String senderEmail = (mailFrom != null && !mailFrom.isBlank())
+                        ? mailFrom.trim()
+                        : (mailUsername != null && !mailUsername.isBlank() ? mailUsername.trim() : "noreply@nexora.app");
+                org.springframework.http.client.SimpleClientHttpRequestFactory rf =
+                        new org.springframework.http.client.SimpleClientHttpRequestFactory();
+                rf.setConnectTimeout(5000);
+                rf.setReadTimeout(5000);
+                RestTemplate rt = new RestTemplate(rf);
+
+                org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+                headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+                headers.set("api-key", brevoApiKey.trim());
+
+                Map<String, Object> body = new java.util.HashMap<>();
+                body.put("sender", Map.of("name", "Nexora", "email", senderEmail));
+                body.put("to", List.of(Map.of("email", toEmail)));
+                body.put("subject", subject);
+                body.put("htmlContent", buildNexoraOtpHtml(heading, text.replace("\n", "<br/>"), otp, false));
+
+                rt.postForEntity(
+                        "https://api.brevo.com/v3/smtp/email",
+                        new org.springframework.http.HttpEntity<>(body, headers),
+                        String.class
+                );
+                return;
+            } catch (Exception e) {
+                System.out.println("Brevo mail send failed for " + toEmail + ": " + e.getMessage());
+            }
+        }
+
+        // 2) Fallback to SMTP (local dev / non-blocked hosts)
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender != null && mailHost != null && !mailHost.isBlank()
                 && mailUsername != null && !mailUsername.isBlank()) {
@@ -100,9 +146,6 @@ public class UserService {
                 helper.setFrom(mailUsername, "Nexora");
                 helper.setTo(toEmail);
                 helper.setSubject(subject);
-                String heading = subject.toLowerCase().contains("reset")
-                        ? "Reset Your Password"
-                        : "Verify Your Email";
                 ClassPathResource logoRes = new ClassPathResource("nexora-logo.png");
                 boolean hasLogo = logoRes.exists();
                 helper.setText(buildNexoraOtpHtml(heading, text.replace("\n", "<br/>"), otp, hasLogo), true);
@@ -802,22 +845,35 @@ public class UserService {
     // Get All Users
     // =========================
     public List<UserResponse> getAllUsers() {
-
-        return userRepository.findAll()
-                .stream()
-                .filter(user -> user.isActive() && !user.isDeleted() && user.getRole() != Role.ADMIN)
-                .map(user -> UserResponse.builder()
-                        .id(user.getId())
-                        .name(user.getName())
-                        .email(user.getEmail())
-                        .role(user.getRole().toString())
-                        .devScore(user.getDevScore() != null ? user.getDevScore() : 0)
-                        .badge(user.getBadge() != null ? user.getBadge().name() : "NONE")
-                        .active(user.isActive())
-                        .locked(user.isLocked())
-                        .profileImage(resolveProfileImageUrl(user))
-                        .build()
-                )
-                .toList();
+        return jdbcTemplate.query(
+                """
+                SELECT id, name, email, role, dev_score, badge, is_active, is_locked, profile_image,
+                       CASE WHEN image_data IS NOT NULL AND OCTET_LENGTH(image_data) > 0 THEN 1 ELSE 0 END AS has_img
+                FROM users
+                WHERE is_active = true AND deleted = false AND role <> 'ADMIN'
+                """,
+                (rs, rowNum) -> {
+                    long id = rs.getLong("id");
+                    String rawImg = rs.getString("profile_image");
+                    boolean hasImg = rs.getInt("has_img") == 1;
+                    String avatar = hasImg
+                            ? "/api/users/" + id + "/image"
+                            : (rawImg != null && (rawImg.startsWith("http://") || rawImg.startsWith("https://")) ? rawImg : null);
+                    int devScore = rs.getInt("dev_score");
+                    if (rs.wasNull()) devScore = 0;
+                    String badge = rs.getString("badge");
+                    return UserResponse.builder()
+                            .id(id)
+                            .name(rs.getString("name"))
+                            .email(rs.getString("email"))
+                            .role(rs.getString("role"))
+                            .devScore(devScore)
+                            .badge(badge != null ? badge : "NONE")
+                            .active(rs.getBoolean("is_active"))
+                            .locked(rs.getBoolean("is_locked"))
+                            .profileImage(avatar)
+                            .build();
+                }
+        );
     }
 }

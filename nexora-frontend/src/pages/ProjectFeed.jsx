@@ -5,6 +5,7 @@ import { jwtDecode } from "jwt-decode";
 import { useToast } from "../context/ToastContext";
 import { NexoraIcon } from "../components/NexoraLogo";
 import ConfirmModal from "../components/ConfirmModal";
+import { parseUtcDate } from "../utils/dateUtils";
 import {
   Bookmark,
   Calendar,
@@ -39,8 +40,8 @@ function GithubIcon({ className = "w-4 h-4" }) {
 
 function formatDate(dateStr) {
   if (!dateStr) return "";
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "";
+  const d = parseUtcDate(dateStr);
+  if (!d || Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
@@ -278,7 +279,7 @@ function ProjectFeed() {
   const hasActiveFilters = Boolean(search.trim() || tech.trim());
 
   return (
-    <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-6 sm:py-8 px-4 sm:px-6 transition-colors duration-200 font-sans">
+    <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-4 sm:py-8 px-3 sm:px-6 transition-colors duration-200 font-sans overflow-x-hidden">
       <div className="max-w-5xl mx-auto">
         {/* HEADER */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -450,15 +451,17 @@ function ProjectFeed() {
                       <img
                         src={resolveImageUrl(project.image)}
                         alt={project.title}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full max-h-[300px] sm:max-h-[380px] object-contain mx-auto"
                       />
                     </div>
                   )}
 
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2 sm:gap-3">
                     <h3
                       onClick={() => navigate(`/projects/${project.id}`)}
-                      className="text-lg sm:text-xl md:text-2xl font-bold text-slate-900 dark:text-white cursor-pointer hover:text-indigo-500 transition"
+                      className="flex-1 min-w-0 break-words text-base sm:text-xl md:text-2xl font-bold text-slate-900 dark:text-white cursor-pointer hover:text-indigo-500 transition"
                     >
                       {project.title}
                     </h3>
