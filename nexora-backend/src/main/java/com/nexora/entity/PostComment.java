@@ -32,4 +32,10 @@ public class PostComment {
     @Column(nullable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(name = "parent_comment_id")
+    private Long parentCommentId;
+
+    @Column(name = "reply_to_name", length = 120)
+    private String replyToName;
 }

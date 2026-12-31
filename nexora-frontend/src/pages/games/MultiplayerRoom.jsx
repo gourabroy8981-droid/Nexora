@@ -5,9 +5,21 @@ import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
 import API, { resolveImageUrl } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { useActiveGame } from "../../context/ActiveGameContext";
+import GameRulesModal from "../../components/GameRulesModal";
 import ChessBoard, { INITIAL_CHESS_BOARD, getChessStatus, isKingInCheck } from "./ChessBoard";
 import ConfettiBurst from "./ConfettiBurst";
 import { useGameFullscreen } from "./useFullscreen";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Copy,
+  HelpCircle,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  Trophy,
+} from "lucide-react";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "http://localhost:8080/ws";
 
@@ -54,8 +66,24 @@ function MultiplayerRoom() {
   const [wsConnected, setWsConnected] = useState(false);
   const [movePending, setMovePending] = useState(false);
   const [typedText, setTypedText] = useState("");
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const { registerActiveGame, clearActiveGame } = useActiveGame();
   const battleStartRef = useRef(null);
   const lastTyperSentRef = useRef(0);
+
+  useEffect(() => {
+    if (!room) return;
+    if (room.status === "FINISHED") {
+      clearActiveGame();
+      return;
+    }
+    registerActiveGame({
+      title: room.gameTitle || "1v1 Match",
+      path: `/games/multi/${roomId}`,
+      basePath: `/games/multi/${roomId}`,
+      subtitle: myId === room.currentTurnUserId ? "Your Turn!" : `Room ${room.roomId}`,
+    });
+  }, [room?.status, room?.currentTurnUserId, room?.gameTitle, myId, roomId]);
 
   const applyRoomUpdate = (incoming) => {
     if (!incoming) return;
@@ -198,18 +226,22 @@ function MultiplayerRoom() {
     if (room.status !== "FINISHED") return null;
     return (
       <div className="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-300 dark:border-indigo-500/40 flex flex-wrap items-center justify-between gap-3 mb-4">
-        <p className="text-sm sm:text-base font-extrabold text-indigo-700 dark:text-indigo-300">
-          {room.draw
-            ? "🤝 Match Draw!"
-            : room.winnerId === myId
-            ? "🏆 You Won the Match!"
-            : `🎉 ${winnerName} Won the Match!`}
+        <p className="inline-flex items-center gap-2 text-sm sm:text-base font-extrabold text-indigo-700 dark:text-indigo-300">
+          <Trophy className="w-4 h-4 text-amber-500" />
+          <span>
+            {room.draw
+              ? "Match Draw!"
+              : room.winnerId === myId
+              ? "You Won the Match!"
+              : `${winnerName} Won the Match!`}
+          </span>
         </p>
         <button
           onClick={handleRematch}
-          className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold"
+          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold"
         >
-          🔄 Rematch
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Rematch</span>
         </button>
       </div>
     );
@@ -412,19 +444,20 @@ function MultiplayerRoom() {
       }`}
     >
       <div className="max-w-3xl mx-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-4 sm:mb-5">
+          <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={() => navigate("/games?tab=multiplayer")}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200"
             >
-              ← Arcade
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Arcade</span>
             </button>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
-              ⚔️ {room.gameTitle}
+            <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-white truncate">
+              {room.gameTitle}
             </h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span
               className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
                 wsConnected
@@ -434,19 +467,38 @@ function MultiplayerRoom() {
             >
               {wsConnected ? "● Live" : "◌ Syncing"}
             </span>
-            <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-              Room: {room.roomId}
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(window.location.href);
+                showToast("Room invite link copied!", "success");
+              }}
+              className="inline-flex items-center gap-1 text-xs font-mono px-2.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition"
+              title="Copy Room Link"
+            >
+              <Copy className="w-3 h-3" />
+              <span>{room.roomId}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="p-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+              title="Game Rules"
+              aria-label="Game Rules"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
             <button
               onClick={toggleFullscreen}
-              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
             >
-              {isFullscreen ? "✕ Exit Full" : "⛶ Fullscreen"}
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
             </button>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-sm">
           <ConfettiBurst active={room.status === "FINISHED" && !room.draw} />
           <div className="grid grid-cols-2 gap-3 mb-5">
             <PlayerPill
@@ -499,8 +551,9 @@ function MultiplayerRoom() {
                       : `Waiting for ${isPlayer1 ? room.player2Name : room.player1Name}...`}
                   </p>
                   {room.status !== "FINISHED" && inCheck && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black animate-pulse">
-                      ⚠️ CHECK!
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black animate-pulse">
+                      <AlertTriangle className="w-3 h-3" />
+                      <span>CHECK!</span>
                     </span>
                   )}
                 </div>
@@ -516,6 +569,7 @@ function MultiplayerRoom() {
           })()}
         </div>
       </div>
+      <GameRulesModal slug={room.gameSlug} open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

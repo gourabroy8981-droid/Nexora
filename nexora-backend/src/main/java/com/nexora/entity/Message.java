@@ -50,4 +50,32 @@ public class Message {
     // 🔥 IMPORTANT FIX HERE
     @Column(name = "seen", nullable = false)
     private boolean seen;
+
+    @Builder.Default
+    @Column(name = "deleted_for_everyone")
+    private Boolean deletedForEveryone = false;
+
+    @Builder.Default
+    @Column(name = "deleted_for_sender")
+    private Boolean deletedForSender = false;
+
+    @Builder.Default
+    @Column(name = "deleted_for_receiver")
+    private Boolean deletedForReceiver = false;
+
+    @Builder.Default
+    @Column(name = "edited")
+    private Boolean edited = false;
+
+    @Column(name = "reply_to_id")
+    private Long replyToId;
+
+    @Column(name = "reply_to_sender_name", length = 120)
+    private String replyToSenderName;
+
+    @Column(name = "reply_to_content", length = 500)
+    private String replyToContent;
+
+    @Column(name = "reply_to_media_type", length = 20)
+    private String replyToMediaType;
 }

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { jwtDecode } from "jwt-decode";
 import SockJS from "sockjs-client";
@@ -25,7 +25,18 @@ import {
   Smartphone,
   Zap,
   Search,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import {
+  isSoundMuted,
+  playMessageSound,
+  playNotificationSound,
+  requestNotificationPermission,
+  setSoundMuted,
+  showSystemNotification,
+  updateAppBadge,
+} from "../utils/soundAndNotify";
 import API, { resolveImageUrl } from "../services/api";
 import { ThemeContext } from "../context/ThemeContext";
 import NexoraLogo from "./NexoraLogo";
@@ -85,6 +96,7 @@ function Navbar({ children }) {
   const [userProfile, setUserProfile] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadMsgCount, setUnreadMsgCount] = useState(0);
+  const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted());
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -94,6 +106,10 @@ function Navbar({ children }) {
   const { darkMode, toggleTheme } = useContext(ThemeContext);
   const navigate = useNavigate();
   const location = useLocation();
+  const pathnameRef = useRef(location.pathname);
+  useEffect(() => {
+    pathnameRef.current = location.pathname;
+  }, [location.pathname]);
   const token = localStorage.getItem("token");
   const userId = userProfile?.id || null;
 
@@ -103,7 +119,7 @@ function Navbar({ children }) {
 
   const refreshMsgCount = () => {
     if (!localStorage.getItem("token")) return;
-    API.get("/chat/summary")
+    API.get("/chat/summary", { skipCache: true })
       .then((res) => {
         const total = Object.values(res.data || {}).reduce(
           (sum, item) => sum + (item?.unreadCount || 0),
@@ -117,7 +133,7 @@ function Navbar({ children }) {
   useEffect(() => {
     const refreshCount = () => {
       if (!localStorage.getItem("token")) return;
-      API.get("/notifications/unread-count")
+      API.get("/notifications/unread-count", { skipCache: true })
         .then((res) => setUnreadCount(res.data))
         .catch(() => {});
     };
@@ -146,14 +162,51 @@ function Navbar({ children }) {
       webSocketFactory: () => new SockJS(`${WS_URL}?userId=${userId}`),
       reconnectDelay: 5000,
       onConnect: () => {
-        client.subscribe(`/topic/notifications/${userId}`, () => {
+        client.subscribe(`/topic/notifications/${userId}`, (frame) => {
           setUnreadCount((prev) => prev + 1);
+          playNotificationSound();
+          try {
+            const payload = JSON.parse(frame.body || "{}");
+            showSystemNotification({
+              title: "Nexora Notification",
+              body: payload?.message || "You have a new notification",
+              tag: "nexora-notif",
+              url: "/notifications",
+            });
+          } catch {
+            showSystemNotification({
+              title: "Nexora Notification",
+              body: "You have a new notification",
+              tag: "nexora-notif",
+              url: "/notifications",
+            });
+          }
         });
         client.subscribe(`/topic/private/${userId}`, (frame) => {
           try {
             const msg = JSON.parse(frame.body);
-            if (msg.senderId !== userId) {
-              setUnreadMsgCount((prev) => prev + 1);
+            if (msg.seen === true && msg.content === null) return;
+            if (msg.eventType === "EDIT" || msg.eventType === "DELETE_EVERYONE") return;
+            if (msg.content?.startsWith("__CALL_LOG__|")) {
+              refreshMsgCount();
+              return;
+            }
+            if (Number(msg.senderId) !== Number(userId)) {
+              const viewingSenderChat =
+                pathnameRef.current === `/chat/${msg.senderId}` && !document.hidden;
+              if (!viewingSenderChat) {
+                setUnreadMsgCount((prev) => prev + 1);
+              }
+              playMessageSound();
+              const preview = msg.content?.startsWith("__")
+                ? "Sent a game invite"
+                : msg.content || "Sent an attachment";
+              showSystemNotification({
+                title: msg.senderName || "New Message on Nexora",
+                body: preview,
+                tag: `nexora-msg-${msg.senderId}`,
+                url: `/chat/${msg.senderId}`,
+              });
             }
           } catch {
             // ignore
@@ -164,6 +217,10 @@ function Navbar({ children }) {
     client.activate();
     return () => client.deactivate();
   }, [userId]);
+
+  useEffect(() => {
+    updateAppBadge(unreadCount + unreadMsgCount);
+  }, [unreadCount, unreadMsgCount]);
 
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? "hidden" : "auto";
@@ -476,7 +533,24 @@ function Navbar({ children }) {
             )}
 
             <button
-              onClick={() => navigate("/notifications")}
+              onClick={() => {
+                const next = !soundMuted;
+                setSoundMuted(next);
+                setSoundMutedState(next);
+                if (!next) requestNotificationPermission();
+              }}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+              title={soundMuted ? "Unmute Sounds & Enable System Alerts" : "Mute Sounds"}
+              aria-label="Toggle notification sounds"
+            >
+              {soundMuted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4 text-emerald-500" />}
+            </button>
+
+            <button
+              onClick={() => {
+                requestNotificationPermission();
+                navigate("/notifications");
+              }}
               className="relative p-2 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
               title="Notifications"
             >
@@ -514,7 +588,10 @@ function Navbar({ children }) {
         <InstallAppModal open={showGuide} onClose={() => setShowGuide(false)} />
 
         {/* MOBILE BOTTOM NAVIGATION BAR */}
-        <nav className="fixed bottom-0 left-0 right-0 h-[58px] z-30 flex sm:!hidden items-center justify-around bg-white dark:bg-[#0F1624] border-t border-slate-200 dark:border-slate-800 px-2 py-1">
+        <nav
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+          className="fixed bottom-0 left-0 right-0 min-h-[58px] z-30 flex sm:!hidden items-center justify-around bg-white dark:bg-[#0F1624] border-t border-slate-200 dark:border-slate-800 px-2 py-1"
+        >
           {[
             { label: "Projects", path: "/projects", icon: "projects" },
             { label: "Posts", path: "/posts", icon: "posts" },

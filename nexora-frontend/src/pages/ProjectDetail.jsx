@@ -407,8 +407,14 @@ function ProjectDetail() {
                       <div className="flex justify-between gap-2">
                         <span className="text-slate-800 dark:text-white">
                           <strong className="text-indigo-600 dark:text-cyan-400">
-                            {c.username}:
-                          </strong>{" "}
+                            {c.username}
+                          </strong>
+                          {(c.userEmail && c.userEmail === project?.ownerEmail) && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold">
+                              Author
+                            </span>
+                          )}
+                          {": "}
                           {c.content}
                         </span>
                         <div className="flex gap-3 text-xs shrink-0">
@@ -442,8 +448,14 @@ function ProjectDetail() {
                             >
                               <span className="dark:text-white">
                                 <strong className="text-indigo-600 dark:text-cyan-400">
-                                  {r.username}:
-                                </strong>{" "}
+                                  {r.username}
+                                </strong>
+                                {(r.userEmail && r.userEmail === project?.ownerEmail) && (
+                                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold">
+                                    Author
+                                  </span>
+                                )}
+                                {": "}
                                 {r.content}
                               </span>
                               {r.userEmail === loggedInUserEmail && (

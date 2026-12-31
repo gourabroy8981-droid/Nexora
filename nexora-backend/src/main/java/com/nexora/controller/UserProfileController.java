@@ -115,6 +115,12 @@ public class UserProfileController {
                 .body(user.getImageData());
     }
 
+    @GetMapping("/me")
+    public ResponseEntity<ProfileResponse> getCurrentUserProfile() {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        return ResponseEntity.ok(userService.getUserProfileByEmail(email));
+    }
+
     // =========================
     // Get Profile by Email
     // =========================

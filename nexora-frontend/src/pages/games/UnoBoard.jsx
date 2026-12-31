@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Megaphone, SkipForward } from "lucide-react";
+import { playGameSound } from "../../utils/soundAndNotify";
 
 const CARD_BG = {
   RED: "bg-[#dc2626] border-white text-white",
@@ -105,7 +106,10 @@ function UnoBoard({
   const handleCardClick = (idx, card) => {
     if (!canPlayCard(card)) return;
     if (card.color === "WILD") setWildPendingIdx(idx);
-    else onPlayCard(idx, card.color);
+    else {
+      playGameSound("card");
+      onPlayCard(idx, card.color);
+    }
   };
 
   return (

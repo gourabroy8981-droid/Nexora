@@ -5,41 +5,31 @@ import API, { resolveImageUrl } from "../services/api";
 import SockJS from "sockjs-client";
 import { Client } from "@stomp/stompjs";
 import { useToast } from "../context/ToastContext";
+import { useCall } from "../context/CallContext";
 import { parseUtcDate } from "../utils/dateUtils";
 
 const EmojiPickerPopover = lazy(() => import("./EmojiPickerPopover"));
-const CallModal = lazy(() => import("./CallModal"));
-
-function getIceServers() {
-  const servers = [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ];
-  const turnUrl = import.meta.env.VITE_TURN_URL;
-  const turnUser = import.meta.env.VITE_TURN_USERNAME;
-  const turnPass = import.meta.env.VITE_TURN_CREDENTIAL;
-  if (turnUrl) {
-    servers.push({
-      urls: turnUrl,
-      ...(turnUser ? { username: turnUser } : {}),
-      ...(turnPass ? { credential: turnPass } : {}),
-    });
-  }
-  return servers;
-}
 import {
   ArrowLeft,
+  Ban,
+  Check,
+  Copy,
   Download,
   FileText,
+  Forward,
   Image as ImageIcon,
   Loader2,
+  MoreVertical,
   Paperclip,
+  Pencil,
   Phone,
   PhoneCall,
   PhoneMissed,
+  Reply,
   Search,
   Send,
   Smile,
+  Trash2,
   Video,
   VideoOff,
   X,
@@ -126,6 +116,7 @@ function ChatPage() {
   const { userId } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { startCall: startGlobalCall } = useCall();
 
   const [users, setUsers] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
@@ -146,46 +137,35 @@ function ChatPage() {
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [lightbox, setLightbox] = useState({ open: false, src: "", alt: "" });
 
-  // WebRTC call state
-  const [callState, setCallState] = useState(null);
-  const [localStream, setLocalStream] = useState(null);
-  const [remoteStream, setRemoteStream] = useState(null);
-  const [mediaLoading, setMediaLoading] = useState(false);
-  const [callMuted, setCallMuted] = useState(false);
-  const [cameraOff, setCameraOff] = useState(false);
-  const [callDuration, setCallDuration] = useState(0);
+  // WhatsApp-style multi-select, reply, edit & delete state
+  const [selectedMsgIds, setSelectedMsgIds] = useState([]);
+  const [editingMsg, setEditingMsg] = useState(null);
+  const [replyToMsg, setReplyToMsg] = useState(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletingMsgs, setDeletingMsgs] = useState(false);
+  const [activeMsgMenuId, setActiveMsgMenuId] = useState(null);
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState("");
+  const [clearChatModalOpen, setClearChatModalOpen] = useState(false);
+  const [forwardModalOpen, setForwardModalOpen] = useState(false);
+  const [forwardSending, setForwardSending] = useState(false);
+  const [swipeState, setSwipeState] = useState({ msgId: null, offsetX: 0 });
+  const touchSwipeRef = useRef(null);
+  const longPressTimerRef = useRef(null);
 
   const messagesEndRef = useRef(null);
+  const messagesContainerRef = useRef(null);
+  const initialScrollPendingRef = useRef(false);
+  const selectedUserRef = useRef(null);
   const lastTypingSentRef = useRef(0);
   const typingTimeoutsRef = useRef({});
   const mediaInputRef = useRef(null);
   const docInputRef = useRef(null);
 
-  const stompRef = useRef(null);
-  const peerRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const remoteStreamRef = useRef(null);
-  const pendingIceRef = useRef([]);
-  const callStateRef = useRef(null);
-  const callDurationRef = useRef(0);
-  const callTimerRef = useRef(null);
-  const senderIdRef = useRef(senderId);
-
   useEffect(() => {
-    stompRef.current = stompClient;
-  }, [stompClient]);
-
-  useEffect(() => {
-    callStateRef.current = callState;
-  }, [callState]);
-
-  useEffect(() => {
-    callDurationRef.current = callDuration;
-  }, [callDuration]);
-
-  useEffect(() => {
-    senderIdRef.current = senderId;
-  }, [senderId]);
+    selectedUserRef.current = selectedUser;
+  }, [selectedUser]);
 
   const inviteGames = [
     { slug: "multi-ttt", title: "Tic-Tac-Toe 1v1", icon: "❌" },
@@ -295,293 +275,8 @@ function ChatPage() {
     }
   }, [userId, users]);
 
-  // Call helpers
-  const stopCallTimer = () => {
-    if (callTimerRef.current) {
-      clearInterval(callTimerRef.current);
-      callTimerRef.current = null;
-    }
-  };
-
-  const startCallTimer = () => {
-    stopCallTimer();
-    setCallDuration(0);
-    callTimerRef.current = setInterval(() => {
-      setCallDuration((d) => d + 1);
-    }, 1000);
-  };
-
-  const cleanupCall = () => {
-    stopCallTimer();
-    if (peerRef.current) {
-      try {
-        peerRef.current.close();
-      } catch {
-        // ignore
-      }
-      peerRef.current = null;
-    }
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    remoteStreamRef.current = null;
-    pendingIceRef.current = [];
-    setLocalStream(null);
-    setRemoteStream(null);
-    setMediaLoading(false);
-    setCallMuted(false);
-    setCameraOff(false);
-    setCallDuration(0);
-    setCallState(null);
-  };
-
-  const sendCallSignal = (payload) => {
-    if (!stompRef.current?.active) return;
-    stompRef.current.publish({
-      destination: "/app/call-signal",
-      body: JSON.stringify(payload),
-    });
-  };
-
-  const logCallInChat = (peerId, callType, durationSec, missed = false) => {
-    if (!stompRef.current?.active || !senderIdRef.current || !peerId) return;
-    const status = missed ? "missed" : formatDurationShort(durationSec);
-    const content = `__CALL_LOG__|${callType}|${status}`;
-    stompRef.current.publish({
-      destination: "/app/private-message",
-      body: JSON.stringify({
-        senderId: senderIdRef.current,
-        receiverId: peerId,
-        content,
-        seen: false,
-      }),
-    });
-  };
-
-  const getMediaStreamWithFallback = async (callType) => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("Camera/microphone not supported in this browser");
-    }
-    if (callType !== "video") {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    }
-    try {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: {
-          facingMode: "user",
-          width: { ideal: 640, max: 1280 },
-          height: { ideal: 480, max: 720 },
-          frameRate: { ideal: 24, max: 30 },
-        },
-      });
-    } catch (err) {
-      if (["NotReadableError", "NotFoundError", "OverconstrainedError"].includes(err?.name)) {
-        showToast(
-          err.name === "NotReadableError"
-            ? "Camera is in use by another tab/app — continuing with audio only"
-            : "No camera found — continuing with audio only",
-          "info"
-        );
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      }
-      throw err;
-    }
-  };
-
-  const createPeerConnection = (peerId) => {
-    const pc = new RTCPeerConnection({ iceServers: getIceServers() });
-    remoteStreamRef.current = new MediaStream();
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate && senderIdRef.current) {
-        sendCallSignal({
-          type: "ice",
-          fromUserId: senderIdRef.current,
-          toUserId: peerId,
-          candidate: event.candidate,
-        });
-      }
-    };
-    pc.ontrack = (event) => {
-      const target = remoteStreamRef.current || new MediaStream();
-      remoteStreamRef.current = target;
-      const incomingTracks = event.streams?.[0]
-        ? event.streams[0].getTracks()
-        : event.track
-        ? [event.track]
-        : [];
-      incomingTracks.forEach((track) => {
-        if (!target.getTracks().some((t) => t.id === track.id)) {
-          target.addTrack(track);
-        }
-      });
-      setRemoteStream(new MediaStream(target.getTracks()));
-    };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "connected") {
-        setCallState((prev) => (prev ? { ...prev, status: "connected" } : prev));
-        if (!callTimerRef.current) startCallTimer();
-      } else if (["failed", "disconnected", "closed"].includes(pc.connectionState)) {
-        if (callStateRef.current) {
-          cleanupCall();
-        }
-      }
-    };
-    peerRef.current = pc;
-    return pc;
-  };
-
-  const startCall = async (callType) => {
-    if (!selectedUser || !senderId || !stompRef.current?.active) {
-      showToast("Chat connection not ready yet", "error");
-      return;
-    }
-    if (callStateRef.current) return;
-
-    const me = users.find((u) => Number(u.id) === Number(senderId));
-    setCallState({
-      status: "calling",
-      callType,
-      peerId: selectedUser.id,
-      peerName: selectedUser.name,
-      peerAvatar: selectedUser.profileImage,
-    });
-    setMediaLoading(true);
-
-    try {
-      const stream = await getMediaStreamWithFallback(callType);
-      setMediaLoading(false);
-      if (!callStateRef.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-
-      const pc = createPeerConnection(selectedUser.id);
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-
-      sendCallSignal({
-        type: "offer",
-        callType,
-        fromUserId: senderId,
-        fromUserName: me?.name || "Developer",
-        fromUserAvatar: me?.profileImage || null,
-        toUserId: selectedUser.id,
-        sdp: offer,
-      });
-    } catch (err) {
-      cleanupCall();
-      const msg =
-        err?.name === "NotAllowedError"
-          ? "Microphone/camera permission denied in browser"
-          : err?.message || "Could not access microphone/camera";
-      showToast(msg, "error");
-    }
-  };
-
-  const acceptIncomingCall = async () => {
-    const current = callStateRef.current;
-    if (!current || current.status !== "ringing_incoming") return;
-    setCallState((prev) => (prev ? { ...prev, status: "connecting" } : prev));
-    setMediaLoading(true);
-    try {
-      const stream = await getMediaStreamWithFallback(current.callType);
-      setMediaLoading(false);
-      if (!callStateRef.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-
-      const pc = createPeerConnection(current.peerId);
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      await pc.setRemoteDescription(new RTCSessionDescription(current.offerSdp));
-      for (const cand of pendingIceRef.current) {
-        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-      }
-      pendingIceRef.current = [];
-
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-
-      setCallState((prev) => (prev ? { ...prev, status: "connected" } : prev));
-      startCallTimer();
-
-      sendCallSignal({
-        type: "answer",
-        fromUserId: senderId,
-        toUserId: current.peerId,
-        sdp: answer,
-      });
-    } catch (err) {
-      declineIncomingCall();
-      const msg =
-        err?.name === "NotAllowedError"
-          ? "Microphone/camera permission denied in browser"
-          : err?.message || "Could not access microphone/camera";
-      showToast(msg, "error");
-    }
-  };
-
-  const declineIncomingCall = () => {
-    const current = callStateRef.current;
-    if (current) {
-      sendCallSignal({
-        type: "reject",
-        fromUserId: senderId,
-        toUserId: current.peerId,
-      });
-    }
-    cleanupCall();
-  };
-
-  const hangupCall = () => {
-    const current = callStateRef.current;
-    if (!current) return;
-    const wasConnected = current.status === "connected";
-    const dur = callDurationRef.current;
-    sendCallSignal({
-      type: "hangup",
-      fromUserId: senderId,
-      toUserId: current.peerId,
-    });
-    if (wasConnected) {
-      logCallInChat(current.peerId, current.callType, dur, false);
-    } else if (current.status === "calling") {
-      logCallInChat(current.peerId, current.callType, 0, true);
-    }
-    cleanupCall();
-  };
-
-  const toggleMute = () => {
-    if (!localStreamRef.current) return;
-    const nextMuted = !callMuted;
-    localStreamRef.current.getAudioTracks().forEach((t) => {
-      t.enabled = !nextMuted;
-    });
-    setCallMuted(nextMuted);
-  };
-
-  const toggleCamera = () => {
-    if (!localStreamRef.current) return;
-    const nextOff = !cameraOff;
-    localStreamRef.current.getVideoTracks().forEach((t) => {
-      t.enabled = !nextOff;
-    });
-    setCameraOff(nextOff);
-  };
-
   useEffect(() => {
     return () => {
-      cleanupCall();
       if (attachmentDraft?.previewUrl) {
         URL.revokeObjectURL(attachmentDraft.previewUrl);
       }
@@ -610,6 +305,25 @@ function ChatPage() {
             return;
           }
 
+          if (data.eventType === "EDIT" || data.eventType === "DELETE_EVERYONE") {
+            setMessages((prev) =>
+              prev.map((m) =>
+                Number(m.id) === Number(data.id)
+                  ? {
+                      ...m,
+                      content: data.content,
+                      edited: Boolean(data.edited),
+                      deletedForEveryone: Boolean(data.deletedForEveryone),
+                      mediaUrl: data.deletedForEveryone ? null : m.mediaUrl,
+                      mediaType: data.deletedForEveryone ? "TEXT" : m.mediaType,
+                    }
+                  : m
+              )
+            );
+            loadSummary();
+            return;
+          }
+
           setMessages((prev) => {
             if (prev.some((m) => m.id === data.id)) return prev;
             return [...prev, data];
@@ -622,7 +336,8 @@ function ChatPage() {
 
           setChatSummary((prev) => {
             const existing = prev[peerId] || { unreadCount: 0 };
-            const isIncomingUnread = Number(data.senderId) !== Number(senderId);
+            const isOpenPeer = Number(selectedUserRef.current?.id) === Number(data.senderId);
+            const isIncomingUnread = Number(data.senderId) !== Number(senderId) && !isOpenPeer;
             return {
               ...prev,
               [peerId]: {
@@ -631,6 +346,8 @@ function ChatPage() {
                 lastTimestamp: data.timestamp || new Date().toISOString(),
                 unreadCount: isIncomingUnread
                   ? (existing.unreadCount || 0) + 1
+                  : isOpenPeer
+                  ? 0
                   : existing.unreadCount || 0,
               },
             };
@@ -660,58 +377,6 @@ function ChatPage() {
             }, 2500);
           }
         });
-
-        client.subscribe(`/topic/call/${senderId}`, async (msg) => {
-          const data = JSON.parse(msg.body);
-          const fromId = Number(data.fromUserId);
-
-          if (data.type === "offer") {
-            if (callStateRef.current) {
-              client.publish({
-                destination: "/app/call-signal",
-                body: JSON.stringify({
-                  type: "busy",
-                  fromUserId: senderId,
-                  toUserId: fromId,
-                }),
-              });
-              return;
-            }
-            pendingIceRef.current = [];
-            setCallState({
-              status: "ringing_incoming",
-              callType: data.callType || "audio",
-              peerId: fromId,
-              peerName: data.fromUserName || "Developer",
-              peerAvatar: data.fromUserAvatar || null,
-              offerSdp: data.sdp,
-            });
-          } else if (data.type === "answer") {
-            if (peerRef.current && data.sdp) {
-              await peerRef.current.setRemoteDescription(new RTCSessionDescription(data.sdp));
-              for (const cand of pendingIceRef.current) {
-                await peerRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-              }
-              pendingIceRef.current = [];
-              setCallState((prev) => (prev ? { ...prev, status: "connected" } : prev));
-              startCallTimer();
-            }
-          } else if (data.type === "ice") {
-            if (data.candidate) {
-              if (peerRef.current && peerRef.current.remoteDescription) {
-                await peerRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
-              } else {
-                pendingIceRef.current.push(data.candidate);
-              }
-            }
-          } else if (data.type === "reject" || data.type === "busy") {
-            showToast(data.type === "busy" ? "User is on another call" : "Call declined", "info");
-            cleanupCall();
-          } else if (data.type === "hangup") {
-            showToast("Call ended", "info");
-            cleanupCall();
-          }
-        });
       },
     });
 
@@ -723,6 +388,13 @@ function ChatPage() {
 
   useEffect(() => {
     if (!selectedUser || !senderId) return;
+    setSelectedMsgIds([]);
+    setEditingMsg(null);
+    setReplyToMsg(null);
+    setActiveMsgMenuId(null);
+    setInChatSearchOpen(false);
+    setInChatQuery("");
+    initialScrollPendingRef.current = true;
 
     API.get(`/chat/messages/${senderId}/${selectedUser.id}`)
       .then((res) => {
@@ -736,32 +408,244 @@ function ChatPage() {
       .catch(console.error);
   }, [selectedUser, senderId]);
 
-  const sendMessage = () => {
-    if (!text.trim() || !selectedUser || !stompClient?.active) return;
+  const toggleSelectMsg = (id) => {
+    if (!id) return;
+    setSelectedMsgIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
 
-    const msg = {
-      senderId,
-      receiverId: selectedUser.id,
-      content: text.trim(),
-      seen: false,
-    };
+  const canEditMsg = (msg) =>
+    Boolean(
+      msg?.id &&
+        Number(msg.senderId) === Number(senderId) &&
+        !msg.deletedForEveryone &&
+        (!msg.mediaType || msg.mediaType === "TEXT") &&
+        !msg.content?.startsWith("__")
+    );
 
-    stompClient.publish({
-      destination: "/app/private-message",
-      body: JSON.stringify(msg),
+  const startEditMsg = (msg) => {
+    if (!canEditMsg(msg)) return;
+    setReplyToMsg(null);
+    setEditingMsg({ id: msg.id, content: msg.content });
+    setText(msg.content || "");
+    setSelectedMsgIds([]);
+    setActiveMsgMenuId(null);
+  };
+
+  const startReplyMsg = (msg) => {
+    if (!msg || msg.deletedForEveryone) return;
+    const senderName =
+      Number(msg.senderId) === Number(senderId)
+        ? "You"
+        : selectedUser?.name || "Developer";
+    const preview = msg.content
+      ? msg.content.slice(0, 140)
+      : msg.mediaType === "IMAGE"
+      ? "📷 Photo"
+      : msg.mediaType === "VIDEO"
+      ? "🎬 Video"
+      : `📄 ${msg.fileName || "Document"}`;
+    setEditingMsg(null);
+    setReplyToMsg({
+      id: msg.id,
+      senderName,
+      content: preview,
+      mediaType: msg.mediaType || "TEXT",
     });
+    setSelectedMsgIds([]);
+    setActiveMsgMenuId(null);
+  };
 
-    stompClient.publish({
-      destination: "/app/typing",
-      body: JSON.stringify({
-        senderId,
+  const scrollToMessage = (msgId) => {
+    if (!msgId) return;
+    const el = document.getElementById(`chat-msg-${msgId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightedMsgId(msgId);
+      setTimeout(() => setHighlightedMsgId(null), 1600);
+    }
+  };
+
+  const copySelectedMessages = async () => {
+    const selectedObjs = messages.filter((m) => selectedMsgIds.includes(m.id));
+    const joined = selectedObjs
+      .map((m) => m.content)
+      .filter((c) => Boolean(c && !c.startsWith("__")))
+      .join("\n");
+    if (!joined) {
+      showToast("No text selected to copy", "info");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(joined);
+      showToast("Copied to clipboard", "success");
+    } catch {
+      showToast("Could not copy text", "error");
+    }
+    setSelectedMsgIds([]);
+  };
+
+  const handleForwardToUser = async (targetUser) => {
+    if (!targetUser || selectedMsgIds.length === 0 || forwardSending) return;
+    setForwardSending(true);
+    try {
+      const selectedObjs = messages.filter((m) => selectedMsgIds.includes(m.id));
+      for (const m of selectedObjs) {
+        if (!m.content || m.deletedForEveryone || m.content.startsWith("__")) continue;
+        await API.post("/chat/send", {
+          receiverId: targetUser.id,
+          content: m.content,
+        });
+      }
+      showToast(`Forwarded to ${targetUser.name}`, "success");
+      setForwardModalOpen(false);
+      setSelectedMsgIds([]);
+      loadSummary();
+    } catch {
+      showToast("Could not forward messages", "error");
+    } finally {
+      setForwardSending(false);
+    }
+  };
+
+  const handleClearChat = async () => {
+    if (!selectedUser) return;
+    try {
+      await API.post(`/chat/clear/${selectedUser.id}`);
+      setMessages([]);
+      setClearChatModalOpen(false);
+      loadSummary();
+      showToast("Chat cleared for you", "success");
+    } catch {
+      showToast("Could not clear chat", "error");
+    }
+  };
+
+  const handleDeleteMessages = async (mode) => {
+    if (selectedMsgIds.length === 0 || deletingMsgs) return;
+    setDeletingMsgs(true);
+    try {
+      await API.post("/chat/messages/delete", {
+        messageIds: selectedMsgIds,
+        mode,
+      });
+      if (mode === "EVERYONE") {
+        setMessages((prev) =>
+          prev.map((m) =>
+            selectedMsgIds.includes(m.id)
+              ? {
+                  ...m,
+                  deletedForEveryone: true,
+                  edited: false,
+                  content: "This message was deleted",
+                  mediaUrl: null,
+                  mediaType: "TEXT",
+                }
+              : m
+          )
+        );
+      } else {
+        setMessages((prev) => prev.filter((m) => !selectedMsgIds.includes(m.id)));
+      }
+      setSelectedMsgIds([]);
+      setDeleteModalOpen(false);
+      loadSummary();
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not delete selected messages", "error");
+    } finally {
+      setDeletingMsgs(false);
+    }
+  };
+
+  const sendMessage = async () => {
+    if (!text.trim() || !selectedUser) return;
+
+    if (editingMsg) {
+      try {
+        const res = await API.put(`/chat/messages/${editingMsg.id}`, {
+          content: text.trim(),
+        });
+        const updated = res.data;
+        setMessages((prev) =>
+          prev.map((m) =>
+            Number(m.id) === Number(editingMsg.id)
+              ? { ...m, content: updated.content, edited: true }
+              : m
+          )
+        );
+        setEditingMsg(null);
+        setText("");
+      } catch (err) {
+        showToast(err?.response?.data?.message || "Could not edit message", "error");
+      }
+      return;
+    }
+
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const replyPayload = replyToMsg
+      ? {
+          replyToId: replyToMsg.id,
+          replyToSenderName: replyToMsg.senderName,
+          replyToContent: replyToMsg.content,
+          replyToMediaType: replyToMsg.mediaType,
+        }
+      : {};
+
+    if (stompClient?.connected) {
+      try {
+        const msg = {
+          senderId,
+          receiverId: selectedUser.id,
+          content: trimmed,
+          seen: false,
+          ...replyPayload,
+        };
+
+        stompClient.publish({
+          destination: "/app/private-message",
+          body: JSON.stringify(msg),
+        });
+
+        stompClient.publish({
+          destination: "/app/typing",
+          body: JSON.stringify({
+            senderId,
+            receiverId: selectedUser.id,
+            typing: false,
+          }),
+        });
+
+        setText("");
+        setReplyToMsg(null);
+        setShowEmojiPicker(false);
+        return;
+      } catch {
+        // Fallback to REST below
+      }
+    }
+
+    try {
+      const res = await API.post("/chat/send", {
         receiverId: selectedUser.id,
-        typing: false,
-      }),
-    });
-
-    setText("");
-    setShowEmojiPicker(false);
+        content: trimmed,
+        ...replyPayload,
+      });
+      const saved = res.data;
+      if (saved) {
+        setMessages((prev) =>
+          prev.some((m) => Number(m.id) === Number(saved.id)) ? prev : [...prev, saved]
+        );
+      }
+      setText("");
+      setReplyToMsg(null);
+      setShowEmojiPicker(false);
+      loadSummary();
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Could not send message", "error");
+    }
   };
 
   const handleTypingChange = (val) => {
@@ -860,9 +744,31 @@ function ChatPage() {
     window.dispatchEvent(new Event("messagesUpdated"));
   }, [messages, selectedUser, senderId, stompClient]);
 
+  const scrollToBottom = (instant = false) => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: instant ? "auto" : "smooth",
+      });
+    });
+  };
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (messages.length === 0) return;
+    const isInitial = initialScrollPendingRef.current;
+    initialScrollPendingRef.current = false;
+    scrollToBottom(isInitial);
+    if (isInitial) {
+      const t1 = setTimeout(() => scrollToBottom(true), 120);
+      const t2 = setTimeout(() => scrollToBottom(true), 350);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+  }, [messages, selectedUser?.id]);
 
   const currentUser = users.find((u) => Number(u.id) === Number(senderId));
 
@@ -895,12 +801,16 @@ function ChatPage() {
 
   const filteredMessages = messages.filter((msg) => {
     if (!selectedUser) return false;
-    return (
+    const belongs =
       (Number(msg.senderId) === Number(senderId) &&
         Number(msg.receiverId) === Number(selectedUser.id)) ||
       (Number(msg.senderId) === Number(selectedUser.id) &&
-        Number(msg.receiverId) === Number(senderId))
-    );
+        Number(msg.receiverId) === Number(senderId));
+    if (!belongs) return false;
+    if (inChatSearchOpen && inChatQuery.trim()) {
+      return (msg.content || "").toLowerCase().includes(inChatQuery.trim().toLowerCase());
+    }
+    return true;
   });
 
   const renderTicks = (msg) => {
@@ -1052,7 +962,74 @@ function ChatPage() {
       <div className={`flex-1 min-w-0 min-h-0 flex flex-col relative ${showSidebar ? "hidden md:flex" : "flex"}`}>
         {selectedUser ? (
           <>
-            {/* Chat Header */}
+            {/* Chat Header (switches to WhatsApp Selection Bar when messages are selected) */}
+            {selectedMsgIds.length > 0 ? (() => {
+              const selectedObjs = messages.filter((m) => selectedMsgIds.includes(m.id));
+              const singleEditable = selectedObjs.length === 1 && canEditMsg(selectedObjs[0]) ? selectedObjs[0] : null;
+              return (
+                <div className="h-[62px] bg-emerald-700 dark:bg-[#005c4b] text-white flex items-center justify-between px-3 sm:px-4 shrink-0 gap-2">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMsgIds([])}
+                      className="p-1.5 rounded-full hover:bg-white/15 transition"
+                      aria-label="Cancel selection"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                    <span className="font-bold text-sm sm:text-base">
+                      {selectedMsgIds.length} selected
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {selectedObjs.length === 1 && !selectedObjs[0]?.deletedForEveryone && (
+                      <button
+                        type="button"
+                        onClick={() => startReplyMsg(selectedObjs[0])}
+                        className="p-2 rounded-xl hover:bg-white/15 transition"
+                        title="Reply"
+                      >
+                        <Reply className="w-4 h-4" />
+                      </button>
+                    )}
+                    {singleEditable && (
+                      <button
+                        type="button"
+                        onClick={() => startEditMsg(singleEditable)}
+                        className="p-2 rounded-xl hover:bg-white/15 transition"
+                        title="Edit message"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={copySelectedMessages}
+                      className="p-2 rounded-xl hover:bg-white/15 transition"
+                      title="Copy text"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForwardModalOpen(true)}
+                      className="p-2 rounded-xl hover:bg-white/15 transition"
+                      title="Forward"
+                    >
+                      <Forward className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModalOpen(true)}
+                      className="p-2 rounded-xl hover:bg-white/15 transition"
+                      title="Delete selected"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })() : (
             <div className="h-[62px] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between px-3 sm:px-4 border-b border-slate-200 dark:border-slate-700/70 shrink-0 gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
@@ -1078,9 +1055,7 @@ function ChatPage() {
                     <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white truncate hover:underline">
                       {selectedUser.name}
                     </h3>
-                    {typingUsers[Number(selectedUser.id)] ? (
-                      <p className="text-xs text-emerald-500 font-medium">typing...</p>
-                    ) : onlineUsers.includes(Number(selectedUser.id)) ? (
+                    {onlineUsers.includes(Number(selectedUser.id)) ? (
                       <p className="text-xs text-emerald-500">online</p>
                     ) : (
                       <p className="text-xs text-slate-500 dark:text-slate-400">offline</p>
@@ -1089,10 +1064,22 @@ function ChatPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => startCall("audio")}
+                  onClick={() => setInChatSearchOpen((v) => !v)}
+                  className={`p-2 rounded-xl transition ${
+                    inChatSearchOpen
+                      ? "bg-emerald-500 text-white"
+                      : "bg-white/80 dark:bg-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600"
+                  }`}
+                  title="Search in chat"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startGlobalCall(selectedUser, "audio")}
                   className="p-2 rounded-xl bg-white/80 dark:bg-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-emerald-500 hover:text-white transition"
                   title="Voice Call"
                 >
@@ -1100,42 +1087,258 @@ function ChatPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startCall("video")}
+                  onClick={() => startGlobalCall(selectedUser, "video")}
                   className="p-2 rounded-xl bg-white/80 dark:bg-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-indigo-600 hover:text-white transition"
                   title="Video Call"
                 >
                   <Video className="w-4 h-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setClearChatModalOpen(true)}
+                  className="p-2 rounded-xl bg-white/80 dark:bg-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-rose-500 hover:text-white transition"
+                  title="Clear chat"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
               </div>
             </div>
+            )}
+
+            {/* In-Chat Search Bar */}
+            {inChatSearchOpen && (
+              <div className="px-3 py-2 bg-white dark:bg-[#182229] border-b border-slate-200 dark:border-slate-700/70 flex items-center gap-2 shrink-0">
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  value={inChatQuery}
+                  onChange={(e) => setInChatQuery(e.target.value)}
+                  placeholder="Search messages in this chat..."
+                  autoFocus
+                  className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInChatQuery("");
+                    setInChatSearchOpen(false);
+                  }}
+                  className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {/* Messages Area */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-2 bg-[#efeae2] dark:bg-[#0b141a]">
-              {filteredMessages.map((msg, i) => {
-                const isMine = Number(msg.senderId) === Number(senderId);
-                const currentLabel = getDateLabel(msg.timestamp);
-                const prevLabel = i > 0 ? getDateLabel(filteredMessages[i - 1].timestamp) : null;
-                const showDatePill = currentLabel && currentLabel !== prevLabel;
-                const mediaSrc = msg.mediaUrl ? resolveImageUrl(msg.mediaUrl) : null;
+            <div
+              ref={messagesContainerRef}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-2 bg-[#efeae2] dark:bg-[#0b141a]"
+            >
+              {(() => {
+                const firstUnreadIdx = filteredMessages.findIndex(
+                  (m) => Number(m.senderId) !== Number(senderId) && !m.seen
+                );
+                return filteredMessages.map((msg, i) => {
+                  const isMine = Number(msg.senderId) === Number(senderId);
+                  const currentLabel = getDateLabel(msg.timestamp);
+                  const prevLabel = i > 0 ? getDateLabel(filteredMessages[i - 1].timestamp) : null;
+                  const showDatePill = currentLabel && currentLabel !== prevLabel;
+                  const showUnreadPill = i === firstUnreadIdx;
+                  const mediaSrc = msg.mediaUrl ? resolveImageUrl(msg.mediaUrl) : null;
 
-                return (
-                  <div key={msg.id || i}>
-                    {showDatePill && (
-                      <div className="flex justify-center my-3">
-                        <span className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-[#182229] text-slate-600 dark:text-slate-300 shadow-sm">
-                          {currentLabel}
+                  return (
+                    <div key={msg.id || i} id={msg.id ? `chat-msg-${msg.id}` : undefined}>
+                      {showDatePill && (
+                        <div className="flex justify-center my-3">
+                          <span className="px-3 py-1 rounded-lg text-[11px] font-semibold bg-white/90 dark:bg-[#182229] text-slate-600 dark:text-slate-300 shadow-sm">
+                            {currentLabel}
+                          </span>
+                        </div>
+                      )}
+                      {showUnreadPill && (
+                        <div className="flex justify-center my-2">
+                          <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            Unread Messages
+                          </span>
+                        </div>
+                      )}
+
+                    <div
+                      onTouchStart={(e) => {
+                        if (selectedMsgIds.length > 0 || !msg.id) return;
+                        const t = e.touches[0];
+                        touchSwipeRef.current = { x: t.clientX, y: t.clientY, msgId: msg.id };
+                        if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = setTimeout(() => {
+                          if (navigator.vibrate) navigator.vibrate(15);
+                          setSelectedMsgIds([msg.id]);
+                          setActiveMsgMenuId(null);
+                          touchSwipeRef.current = null;
+                        }, 450);
+                      }}
+                      onTouchMove={(e) => {
+                        const start = touchSwipeRef.current;
+                        if (!start || start.msgId !== msg.id) return;
+                        const t = e.touches[0];
+                        const dx = t.clientX - start.x;
+                        const dy = Math.abs(t.clientY - start.y);
+                        if (Math.abs(dx) > 8 || dy > 8) {
+                          if (longPressTimerRef.current) {
+                            clearTimeout(longPressTimerRef.current);
+                            longPressTimerRef.current = null;
+                          }
+                        }
+                        if (!msg.deletedForEveryone && dx > 12 && dx > dy * 1.4) {
+                          setSwipeState({ msgId: msg.id, offsetX: Math.min(68, dx) });
+                        }
+                      }}
+                      onTouchEnd={() => {
+                        if (longPressTimerRef.current) {
+                          clearTimeout(longPressTimerRef.current);
+                          longPressTimerRef.current = null;
+                        }
+                        if (swipeState.msgId === msg.id && swipeState.offsetX >= 48) {
+                          if (navigator.vibrate) navigator.vibrate(12);
+                          startReplyMsg(msg);
+                        }
+                        touchSwipeRef.current = null;
+                        if (swipeState.msgId === msg.id) {
+                          setSwipeState({ msgId: null, offsetX: 0 });
+                        }
+                      }}
+                      onTouchCancel={() => {
+                        if (longPressTimerRef.current) {
+                          clearTimeout(longPressTimerRef.current);
+                          longPressTimerRef.current = null;
+                        }
+                        touchSwipeRef.current = null;
+                        setSwipeState({ msgId: null, offsetX: 0 });
+                      }}
+                      onClick={() => {
+                        if (selectedMsgIds.length > 0 && msg.id) {
+                          toggleSelectMsg(msg.id);
+                        } else if (activeMsgMenuId) {
+                          setActiveMsgMenuId(null);
+                        }
+                      }}
+                      style={{
+                        transform:
+                          swipeState.msgId === msg.id && swipeState.offsetX > 0
+                            ? `translateX(${swipeState.offsetX}px)`
+                            : undefined,
+                      }}
+                      className={`group relative flex items-center gap-2 rounded-xl px-1 py-0.5 transition-transform duration-150 ${
+                        isMine ? "justify-end" : "justify-start"
+                      } ${
+                        msg.id && selectedMsgIds.includes(msg.id)
+                          ? "bg-emerald-500/20"
+                          : ""
+                      }`}
+                    >
+                      {swipeState.msgId === msg.id && swipeState.offsetX > 18 && (
+                        <span
+                          style={{ left: `-${Math.min(34, swipeState.offsetX - 8)}px` }}
+                          className="absolute top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow"
+                        >
+                          <Reply className="w-3.5 h-3.5" />
                         </span>
-                      </div>
-                    )}
+                      )}
+                      {selectedMsgIds.length > 0 && msg.id && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSelectMsg(msg.id);
+                          }}
+                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                            selectedMsgIds.includes(msg.id)
+                              ? "bg-emerald-600 border-emerald-600 text-white"
+                              : "border-slate-400 dark:border-slate-500 bg-white/70 dark:bg-slate-800/70"
+                          }`}
+                        >
+                          {selectedMsgIds.includes(msg.id) && <Check className="w-3.5 h-3.5" />}
+                        </button>
+                      )}
 
-                    <div className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
                       <div
-                        className={`px-3 py-2 max-w-[85%] sm:max-w-[70%] text-sm rounded-xl shadow-sm ${
+                        className={`relative px-3 py-2 max-w-[85%] sm:max-w-[70%] text-sm rounded-xl shadow-sm transition-all ${
+                          highlightedMsgId && Number(highlightedMsgId) === Number(msg.id)
+                            ? "ring-2 ring-amber-400 scale-[1.02]"
+                            : ""
+                        } ${
                           isMine
                             ? "bg-[#d9fdd3] text-slate-900 dark:bg-[#005c4b] dark:text-white rounded-tr-sm"
                             : "bg-white dark:bg-[#202c33] text-slate-900 dark:text-slate-100 rounded-tl-sm"
                         }`}
                       >
+                        {msg.id && selectedMsgIds.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveMsgMenuId((cur) => (cur === msg.id ? null : msg.id));
+                            }}
+                            className={`hidden sm:inline-flex absolute top-1 ${
+                              isMine ? "left-1" : "right-1"
+                            } opacity-0 sm:group-hover:opacity-100 p-0.5 rounded bg-black/10 dark:bg-white/10 hover:bg-black/20 transition z-10`}
+                            aria-label="Message options"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        {activeMsgMenuId === msg.id && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className={`absolute top-6 ${
+                              isMine ? "right-0" : "left-0"
+                            } z-30 w-36 rounded-xl bg-white dark:bg-[#233138] border border-slate-200 dark:border-slate-700 shadow-xl py-1 text-xs font-semibold text-slate-800 dark:text-slate-100`}
+                          >
+                            {!msg.deletedForEveryone && (
+                              <button
+                                type="button"
+                                onClick={() => startReplyMsg(msg)}
+                                className="w-full flex items-center gap-2 px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700/70 text-left"
+                              >
+                                <Reply className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>Reply</span>
+                              </button>
+                            )}
+                            {canEditMsg(msg) && (
+                              <button
+                                type="button"
+                                onClick={() => startEditMsg(msg)}
+                                className="w-full flex items-center gap-2 px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700/70 text-left"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-indigo-500" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedMsgIds([msg.id]);
+                                setActiveMsgMenuId(null);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700/70 text-left"
+                            >
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                              <span>Select</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedMsgIds([msg.id]);
+                                setActiveMsgMenuId(null);
+                                setDeleteModalOpen(true);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 text-left"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
                         {msg.content?.startsWith("__GAME_INVITE__|") ||
                         msg.content?.startsWith("__PARTY_INVITE__|") ? (() => {
                           const isParty = msg.content.startsWith("__PARTY_INVITE__|");
@@ -1175,10 +1378,28 @@ function ChatPage() {
                           );
                         })() : (
                           <div className="space-y-1.5">
+                            {!msg.deletedForEveryone && (msg.replyToId || msg.replyToContent) && (
+                              <div
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  scrollToMessage(msg.replyToId);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 border-l-4 border-emerald-500 cursor-pointer hover:bg-black/10 transition text-xs"
+                              >
+                                <p className="font-bold text-[11px] text-emerald-600 dark:text-emerald-400 truncate">
+                                  {msg.replyToSenderName || "Message"}
+                                </p>
+                                <p className="opacity-80 truncate">
+                                  {msg.replyToContent || "Attachment"}
+                                </p>
+                              </div>
+                            )}
+
                             {mediaSrc && msg.mediaType === "IMAGE" && (
                               <img
                                 src={mediaSrc}
                                 alt={msg.fileName || "Photo"}
+                                onLoad={() => scrollToBottom(true)}
                                 onClick={() =>
                                   setLightbox({ open: true, src: mediaSrc, alt: msg.fileName || "Photo" })
                                 }
@@ -1219,7 +1440,15 @@ function ChatPage() {
                               </a>
                             )}
 
-                            {(() => {
+                            {msg.deletedForEveryone ? (
+                              <div className="inline-flex items-center gap-1.5 italic text-slate-500 dark:text-slate-300/75 text-xs sm:text-sm">
+                                <Ban className="w-3.5 h-3.5 shrink-0" />
+                                <span>This message was deleted</span>
+                                <span className="ml-2 text-[10px] opacity-75">
+                                  {formatMessageTime(msg.timestamp)}
+                                </span>
+                              </div>
+                            ) : (() => {
                               const callLog = parseCallLog(msg.content);
                               if (callLog) {
                                 const CallIcon = callLog.isMissed
@@ -1248,6 +1477,7 @@ function ChatPage() {
                                 <div className="whitespace-pre-wrap break-words leading-relaxed">
                                   {msg.content}
                                   <span className="inline-flex items-center gap-1 ml-2 float-right translate-y-1 text-[10px] text-slate-500 dark:text-slate-300/80 select-none">
+                                    {msg.edited && <span className="italic opacity-80 mr-0.5">Edited</span>}
                                     <span>{formatMessageTime(msg.timestamp)}</span>
                                     {renderTicks(msg)}
                                   </span>
@@ -1260,7 +1490,21 @@ function ChatPage() {
                     </div>
                   </div>
                 );
-              })}
+                });
+              })()}
+
+              {typingUsers[Number(selectedUser.id)] && (
+                <div className="flex justify-start">
+                  <div
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white dark:bg-[#202c33] border border-slate-200/80 dark:border-slate-700/70 shadow-sm"
+                    aria-label={`${selectedUser.name} is typing`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.3s]" />
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-bounce [animation-delay:-0.15s]" />
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-bounce" />
+                  </div>
+                </div>
+              )}
 
               <div ref={messagesEndRef} />
             </div>
@@ -1312,6 +1556,53 @@ function ChatPage() {
               onChange={handlePickAttachment}
               className="hidden"
             />
+
+            {/* Reply Preview Banner */}
+            {replyToMsg && (
+              <div className="px-3 py-2 bg-white dark:bg-[#182229] border-t border-slate-200 dark:border-slate-700/70 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0 border-l-4 border-indigo-500 pl-2.5">
+                  <p className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                    Replying to {replyToMsg.senderName}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                    {replyToMsg.content}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyToMsg(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                  aria-label="Cancel reply"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Editing Message Banner */}
+            {editingMsg && (
+              <div className="px-3 py-2 bg-white dark:bg-[#182229] border-t border-slate-200 dark:border-slate-700/70 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0 border-l-4 border-emerald-500 pl-2.5">
+                  <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                    Editing message
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                    {editingMsg.content}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMsg(null);
+                    setText("");
+                  }}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                  aria-label="Cancel edit"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {/* Input Bar (WhatsApp-style curved pill) */}
             <div className="px-2.5 py-2 sm:px-3.5 sm:py-2.5 flex gap-2 items-center bg-[#efeae2] dark:bg-[#0b141a] shrink-0">
@@ -1487,24 +1778,127 @@ function ChatPage() {
         </div>
       )}
 
-      {/* VOICE / VIDEO CALL MODAL */}
-      {callState && (
-        <Suspense fallback={null}>
-          <CallModal
-            callState={callState}
-            localStream={localStream}
-            remoteStream={remoteStream}
-            mediaLoading={mediaLoading}
-            muted={callMuted}
-            cameraOff={cameraOff}
-            durationSeconds={callDuration}
-            onAccept={acceptIncomingCall}
-            onDecline={declineIncomingCall}
-            onHangup={hangupCall}
-            onToggleMute={toggleMute}
-            onToggleCamera={toggleCamera}
-          />
-        </Suspense>
+      {/* WHATSAPP-STYLE DELETE MESSAGES MODAL */}
+      {deleteModalOpen && (() => {
+        const selectedObjs = messages.filter((m) => selectedMsgIds.includes(m.id));
+        const allMineAndNotDeleted =
+          selectedObjs.length > 0 &&
+          selectedObjs.every(
+            (m) => Number(m.senderId) === Number(senderId) && !m.deletedForEveryone
+          );
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-sm bg-white dark:bg-[#202c33] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Delete {selectedMsgIds.length === 1 ? "message?" : `${selectedMsgIds.length} messages?`}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Choose whether to remove {selectedMsgIds.length === 1 ? "this message" : "these messages"} only for you or for everyone.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                {allMineAndNotDeleted && (
+                  <button
+                    type="button"
+                    disabled={deletingMsgs}
+                    onClick={() => handleDeleteMessages("EVERYONE")}
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition"
+                  >
+                    {deletingMsgs ? "Deleting..." : "Delete for Everyone"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={deletingMsgs}
+                  onClick={() => handleDeleteMessages("ME")}
+                  className="w-full py-2.5 px-4 rounded-xl border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-60 text-xs sm:text-sm font-bold transition"
+                >
+                  Delete for Me
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingMsgs}
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* FORWARD MESSAGES MODAL */}
+      {forwardModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white dark:bg-[#202c33] border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Forward {selectedMsgIds.length} message(s) to...
+              </h3>
+              <button
+                type="button"
+                onClick={() => setForwardModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/60">
+              {users
+                .filter((u) => Number(u.id) !== Number(senderId))
+                .map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={forwardSending}
+                    onClick={() => handleForwardToUser(u)}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-[#2a3942] text-left transition"
+                  >
+                    <Avatar name={u.name} profileImage={u.profileImage} size="w-9 h-9" />
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      {u.name}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CLEAR CHAT MODAL */}
+      {clearChatModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white dark:bg-[#202c33] border border-slate-200 dark:border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Clear this chat?
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Messages will be removed from your view only. {selectedUser?.name} will still see them.
+              </p>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setClearChatModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleClearChat}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+              >
+                Clear Chat
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

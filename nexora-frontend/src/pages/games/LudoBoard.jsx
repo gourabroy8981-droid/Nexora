@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Crown, Dices, Home, Star } from "lucide-react";
+import { playGameSound } from "../../utils/soundAndNotify";
 
 const PLAYER_THEMES = [
   { name: "Red", hex: "#e11d48", bg: "bg-rose-600", soft: "bg-rose-500/20", border: "border-rose-500", text: "text-rose-400" },
@@ -231,6 +232,7 @@ function LudoBoard({ players, tokens, dice, playerDice, phase, currentTurnIndex,
   const triggerRoll = () => {
     if (!myTurn || phase !== "ROLL") return;
     setRolling(true);
+    playGameSound("dice");
     onRoll();
   };
   const cellTokens = {};

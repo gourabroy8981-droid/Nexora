@@ -208,6 +208,8 @@ public class PostController {
     @GetMapping("/{id}/comments")
     @Transactional(readOnly = true)
     public ResponseEntity<List<Map<String, Object>>> getComments(@PathVariable Long id) {
+        Post post = postRepository.findById(id).orElse(null);
+        Long authorId = post != null && post.getAuthor() != null ? post.getAuthor().getId() : null;
         List<Map<String, Object>> list = postCommentRepository.findByPost_IdOrderByCreatedAtAsc(id)
                 .stream()
                 .map(c -> {
@@ -218,6 +220,9 @@ public class PostController {
                     m.put("userName", c.getUser().getName());
                     m.put("userAvatar", UserService.resolveProfileImageUrl(c.getUser()));
                     m.put("createdAt", c.getCreatedAt());
+                    m.put("parentCommentId", c.getParentCommentId());
+                    m.put("replyToName", c.getReplyToName());
+                    m.put("isAuthor", authorId != null && authorId.equals(c.getUser().getId()));
                     return m;
                 })
                 .toList();
@@ -228,21 +233,29 @@ public class PostController {
     @Transactional
     public ResponseEntity<Map<String, Object>> addComment(
             @PathVariable Long id,
-            @RequestBody Map<String, String> payload
+            @RequestBody Map<String, Object> payload
     ) {
         User currentUser = getCurrentUser();
         Post post = postRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Post not found"));
 
-        String text = payload != null && payload.get("text") != null ? payload.get("text").trim() : "";
+        String text = payload != null && payload.get("text") != null ? String.valueOf(payload.get("text")).trim() : "";
         if (text.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Comment cannot be empty");
         }
+        Long parentCommentId = payload != null && payload.get("parentCommentId") instanceof Number n
+                ? n.longValue()
+                : null;
+        String replyToName = payload != null && payload.get("replyToName") != null
+                ? String.valueOf(payload.get("replyToName"))
+                : null;
 
         PostComment saved = postCommentRepository.save(PostComment.builder()
                 .post(post)
                 .user(currentUser)
                 .text(text)
+                .parentCommentId(parentCommentId)
+                .replyToName(replyToName)
                 .build());
 
         if (!post.getAuthor().getId().equals(currentUser.getId())) {
@@ -260,6 +273,9 @@ public class PostController {
         m.put("userName", currentUser.getName());
         m.put("userAvatar", UserService.resolveProfileImageUrl(currentUser));
         m.put("createdAt", saved.getCreatedAt());
+        m.put("parentCommentId", saved.getParentCommentId());
+        m.put("replyToName", saved.getReplyToName());
+        m.put("isAuthor", post.getAuthor() != null && post.getAuthor().getId().equals(currentUser.getId()));
         return ResponseEntity.ok(m);
     }
 

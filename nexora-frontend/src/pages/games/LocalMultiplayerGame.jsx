@@ -16,12 +16,14 @@ import {
   ArrowLeft,
   Bot,
   Flag,
+  HelpCircle,
   Maximize2,
   Minimize2,
   RotateCcw,
   Trophy,
   Users,
 } from "lucide-react";
+import GameRulesModal from "../../components/GameRulesModal";
 
 function LocalTicTacToe({ mode }) {
   const [board, setBoard] = useState(Array(9).fill(null));
@@ -646,6 +648,7 @@ function LocalMultiplayerGame() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { containerRef, isFullscreen, toggleFullscreen } = useGameFullscreen();
+  const [rulesOpen, setRulesOpen] = useState(false);
   const mode = searchParams.get("mode") === "local" ? "local" : "ai";
   const game = MULTIPLAYER_GAMES_CATALOG.find((g) => g.slug === slug);
 
@@ -681,17 +684,26 @@ function LocalMultiplayerGame() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
               {mode === "ai" ? <Bot className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
               <span>{mode === "ai" ? "vs AI" : "2P Local"}</span>
             </span>
             <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="p-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+              title="Game Rules"
+              aria-label="Game Rules"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
               onClick={toggleFullscreen}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
             >
               {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              <span>{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
+              <span className="hidden sm:inline">{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
             </button>
           </div>
         </div>
@@ -704,6 +716,7 @@ function LocalMultiplayerGame() {
           {slug === "chess" && <LocalChess key={mode} mode={mode} />}
         </div>
       </div>
+      <GameRulesModal slug={slug} open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

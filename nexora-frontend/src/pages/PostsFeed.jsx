@@ -4,6 +4,7 @@ import { jwtDecode } from "jwt-decode";
 import API, { resolveImageUrl } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import ConfirmModal from "../components/ConfirmModal";
+import PullToRefresh from "../components/PullToRefresh";
 import { parseUtcDate } from "../utils/dateUtils";
 import {
   Bookmark,
@@ -182,6 +183,7 @@ function PostsFeed() {
   const [commentsByPost, setCommentsByPost] = useState({});
   const [commentsLoading, setCommentsLoading] = useState({});
   const [commentInput, setCommentInput] = useState({});
+  const [replyToComment, setReplyToComment] = useState({});
   const [deletePostId, setDeletePostId] = useState(null);
   const [deletingPost, setDeletingPost] = useState(false);
   const [lightbox, setLightbox] = useState({ open: false, src: "", alt: "" });
@@ -386,8 +388,14 @@ function PostsFeed() {
     e.preventDefault();
     const text = (commentInput[postId] || "").trim();
     if (!text) return;
+    const replyTarget = replyToComment[postId];
     try {
-      const res = await API.post(`/posts/${postId}/comments`, { text });
+      const res = await API.post(`/posts/${postId}/comments`, {
+        text,
+        ...(replyTarget
+          ? { parentCommentId: replyTarget.parentId || replyTarget.id, replyToName: replyTarget.userName }
+          : {}),
+      });
       setCommentsByPost((prev) => ({
         ...prev,
         [postId]: [...(prev[postId] || []), res.data],
@@ -396,6 +404,7 @@ function PostsFeed() {
         prev.map((p) => (p.id === postId ? { ...p, commentCount: (p.commentCount || 0) + 1 } : p))
       );
       setCommentInput((prev) => ({ ...prev, [postId]: "" }));
+      setReplyToComment((prev) => ({ ...prev, [postId]: null }));
     } catch {
       showToast("Failed to post comment", "error");
     }
@@ -441,25 +450,26 @@ function PostsFeed() {
   const isReelsMode = filterType === "VIDEO";
 
   return (
+    <PullToRefresh onRefresh={() => fetchPosts(filterType)}>
     <div className="min-h-[calc(100dvh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-4 sm:py-8 px-3 sm:px-6 transition-colors overflow-x-hidden">
       <div className="max-w-3xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white truncate">
               Posts & Reels
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              Share photos, coding clips & YouTube/MP4 reels with all Nexora developers
+            <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 truncate">
+              Photos, coding clips & YouTube/MP4 reels
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowComposer((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition shrink-0 touch-manipulation"
           >
             {showComposer ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            {showComposer ? "Close" : "New Post"}
+            <span>{showComposer ? "Close" : "New Post"}</span>
           </button>
         </div>
 
@@ -550,8 +560,8 @@ function PostsFeed() {
         )}
 
         {/* Filter Tabs + Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
             {[
               { id: "ALL", label: "All Posts", icon: null },
               { id: "IMAGE", label: "Photos", icon: ImageIcon },
@@ -564,7 +574,7 @@ function PostsFeed() {
                   key={t.id}
                   type="button"
                   onClick={() => setFilterType(t.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition touch-manipulation ${
+                  className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition shrink-0 whitespace-nowrap touch-manipulation ${
                     filterType === t.id
                       ? "bg-indigo-600 text-white shadow-sm"
                       : "bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -753,12 +763,12 @@ function PostsFeed() {
                   )}
 
                   {/* Actions */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
                       <button
                         type="button"
                         onClick={() => handleLike(post.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
                           post.likedByCurrentUser
                             ? "bg-rose-500/15 text-rose-500"
                             : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -771,7 +781,7 @@ function PostsFeed() {
                       <button
                         type="button"
                         onClick={() => toggleComments(post.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
                           openComments[post.id]
                             ? "bg-indigo-600 text-white"
                             : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -782,11 +792,11 @@ function PostsFeed() {
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
                       <button
                         type="button"
                         onClick={() => handleSaveToggle(post.id)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition touch-manipulation ${
                           post.savedByCurrentUser
                             ? "bg-amber-500/20 text-amber-500"
                             : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -798,7 +808,7 @@ function PostsFeed() {
                       <button
                         type="button"
                         onClick={() => handleShare(post)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition touch-manipulation"
+                        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition touch-manipulation"
                       >
                         <Share2 className="w-3.5 h-3.5" />
                         <span>Share</span>
@@ -809,6 +819,19 @@ function PostsFeed() {
                   {/* Comments Drawer */}
                   {openComments[post.id] && (
                     <div className="pt-2 space-y-3 border-t border-slate-100 dark:border-slate-800/80">
+                      {replyToComment[post.id] && (
+                        <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold">
+                          <span>Replying to {replyToComment[post.id].userName}</span>
+                          <button
+                            type="button"
+                            onClick={() => setReplyToComment((prev) => ({ ...prev, [post.id]: null }))}
+                            className="p-0.5 hover:text-rose-500"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
                       <form onSubmit={(e) => handleAddComment(e, post.id)} className="flex gap-2">
                         <input
                           type="text"
@@ -816,14 +839,18 @@ function PostsFeed() {
                           onChange={(e) =>
                             setCommentInput((prev) => ({ ...prev, [post.id]: e.target.value }))
                           }
-                          placeholder="Write a comment..."
+                          placeholder={
+                            replyToComment[post.id]
+                              ? `Reply to ${replyToComment[post.id].userName}...`
+                              : "Write a comment..."
+                          }
                           className="flex-1 px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
                         />
                         <button
                           type="submit"
                           className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
                         >
-                          Reply
+                          {replyToComment[post.id] ? "Reply" : "Post"}
                         </button>
                       </form>
 
@@ -833,41 +860,132 @@ function PostsFeed() {
                           Loading comments...
                         </div>
                       ) : comments.length > 0 ? (
-                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                          {comments.map((c) => {
-                            const canDeleteComment = myId === c.userId || isMine;
-                            return (
-                              <div
-                                key={c.id}
-                                className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs"
-                              >
-                                <div className="flex items-center justify-between gap-2 mb-0.5">
-                                  <span
-                                    onClick={() => navigate(`/profile/${c.userId}`)}
-                                    className="font-bold text-slate-900 dark:text-white cursor-pointer hover:text-indigo-500"
-                                  >
-                                    {c.userName}
-                                  </span>
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[10px] text-slate-400">
-                                      {formatTimeAgo(c.createdAt)}
-                                    </span>
-                                    {canDeleteComment && (
+                        <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                          {comments
+                            .filter((c) => !c.parentCommentId)
+                            .map((c) => {
+                              const replies = comments.filter(
+                                (r) => Number(r.parentCommentId) === Number(c.id)
+                              );
+                              const canDeleteComment = myId === c.userId || isMine;
+                              const isCommentAuthor = c.isAuthor || c.userId === post.authorId;
+                              return (
+                                <div key={c.id} className="space-y-1.5">
+                                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs">
+                                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span
+                                          onClick={() => navigate(`/profile/${c.userId}`)}
+                                          className="font-bold text-slate-900 dark:text-white cursor-pointer hover:text-indigo-500 truncate"
+                                        >
+                                          {c.userName}
+                                        </span>
+                                        {isCommentAuthor && (
+                                          <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[9px] font-bold">
+                                            Author
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <span className="text-[10px] text-slate-400">
+                                          {formatTimeAgo(c.createdAt)}
+                                        </span>
+                                        {canDeleteComment && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteComment(post.id, c.id)}
+                                            className="text-rose-500 hover:text-rose-400 p-0.5"
+                                            title="Delete comment"
+                                          >
+                                            <X className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <p className="text-slate-700 dark:text-slate-300">{c.text}</p>
+                                    <div className="mt-1.5 flex items-center gap-3">
                                       <button
                                         type="button"
-                                        onClick={() => handleDeleteComment(post.id, c.id)}
-                                        className="text-rose-500 hover:text-rose-400 p-0.5"
-                                        title="Delete comment"
+                                        onClick={() =>
+                                          setReplyToComment((prev) => ({
+                                            ...prev,
+                                            [post.id]: { id: c.id, parentId: c.id, userName: c.userName },
+                                          }))
+                                        }
+                                        className="text-[11px] font-bold text-slate-500 hover:text-indigo-500 transition"
                                       >
-                                        <X className="w-3.5 h-3.5" />
+                                        Reply
                                       </button>
-                                    )}
+                                    </div>
                                   </div>
+
+                                  {replies.length > 0 && (
+                                    <div className="ml-5 pl-3 border-l-2 border-slate-200 dark:border-slate-700 space-y-1.5">
+                                      {replies.map((r) => {
+                                        const canDelReply = myId === r.userId || isMine;
+                                        const isReplyAuthor = r.isAuthor || r.userId === post.authorId;
+                                        return (
+                                          <div
+                                            key={r.id}
+                                            className="p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 text-xs"
+                                          >
+                                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                                              <div className="flex items-center gap-1.5 min-w-0">
+                                                <span
+                                                  onClick={() => navigate(`/profile/${r.userId}`)}
+                                                  className="font-bold text-slate-900 dark:text-white cursor-pointer hover:text-indigo-500 truncate"
+                                                >
+                                                  {r.userName}
+                                                </span>
+                                                {isReplyAuthor && (
+                                                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[9px] font-bold">
+                                                    Author
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <div className="flex items-center gap-2 shrink-0">
+                                                <span className="text-[10px] text-slate-400">
+                                                  {formatTimeAgo(r.createdAt)}
+                                                </span>
+                                                {canDelReply && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteComment(post.id, r.id)}
+                                                    className="text-rose-500 hover:text-rose-400 p-0.5"
+                                                  >
+                                                    <X className="w-3 h-3" />
+                                                  </button>
+                                                )}
+                                              </div>
+                                            </div>
+                                            <p className="text-slate-700 dark:text-slate-300">
+                                              {r.replyToName && (
+                                                <span className="text-indigo-500 font-semibold mr-1">
+                                                  @{r.replyToName}
+                                                </span>
+                                              )}
+                                              {r.text}
+                                            </p>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setReplyToComment((prev) => ({
+                                                  ...prev,
+                                                  [post.id]: { id: r.id, parentId: c.id, userName: r.userName },
+                                                }))
+                                              }
+                                              className="mt-1 text-[10px] font-bold text-slate-500 hover:text-indigo-500 transition"
+                                            >
+                                              Reply
+                                            </button>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
                                 </div>
-                                <p className="text-slate-700 dark:text-slate-300">{c.text}</p>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
                         </div>
                       ) : (
                         <p className="text-xs text-slate-400">No comments yet.</p>
@@ -914,6 +1032,7 @@ function PostsFeed() {
         onCancel={() => !deletingPost && setDeletePostId(null)}
       />
     </div>
+    </PullToRefresh>
   );
 }
 

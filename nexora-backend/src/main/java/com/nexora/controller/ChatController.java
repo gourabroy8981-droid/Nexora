@@ -63,7 +63,7 @@ public class ChatController {
 
         // 1) Batch unread counts grouped by sender_id
         jdbcTemplate.query(
-                "SELECT sender_id, COUNT(*) AS cnt FROM message WHERE receiver_id = ? AND seen = false GROUP BY sender_id",
+                "SELECT sender_id, COUNT(*) AS cnt FROM message WHERE receiver_id = ? AND seen = false AND COALESCE(deleted_for_receiver, false) = false GROUP BY sender_id",
                 rs -> {
                     long senderId = rs.getLong("sender_id");
                     long cnt = rs.getLong("cnt");
@@ -82,7 +82,8 @@ public class ChatController {
                 INNER JOIN (
                     SELECT MAX(id) AS max_id
                     FROM message
-                    WHERE sender_id = ? OR receiver_id = ?
+                    WHERE (sender_id = ? AND COALESCE(deleted_for_sender, false) = false)
+                       OR (receiver_id = ? AND COALESCE(deleted_for_receiver, false) = false)
                     GROUP BY LEAST(sender_id, receiver_id), GREATEST(sender_id, receiver_id)
                 ) latest ON m.id = latest.max_id
                 """,
@@ -138,17 +139,22 @@ public class ChatController {
             throw new AccessDeniedException("You are not allowed to access these messages");
         }
 
-        return fetchChatMessagesLightweight(jdbcTemplate, user1, user2);
+        Long peerId = currentUser.getId().equals(user1) ? user2 : user1;
+        return fetchChatMessagesLightweight(jdbcTemplate, currentUser.getId(), peerId);
     }
 
-    public static List<ChatMessage> fetchChatMessagesLightweight(JdbcTemplate jdbc, Long user1, Long user2) {
+    public static List<ChatMessage> fetchChatMessagesLightweight(JdbcTemplate jdbc, Long viewerId, Long peerId) {
         return jdbc.query(
                 """
                 SELECT id, sender_id, receiver_id, content, media_type,
                        CASE WHEN media_data IS NOT NULL AND OCTET_LENGTH(media_data) > 0 THEN 1 ELSE 0 END AS has_media,
-                       file_name, file_size, timestamp, seen
+                       file_name, file_size, timestamp, seen,
+                       COALESCE(edited, false) AS edited,
+                       COALESCE(deleted_for_everyone, false) AS deleted_for_everyone,
+                       reply_to_id, reply_to_sender_name, reply_to_content, reply_to_media_type
                 FROM message
-                WHERE (sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)
+                WHERE ((sender_id = ? AND receiver_id = ? AND COALESCE(deleted_for_sender, false) = false)
+                   OR  (sender_id = ? AND receiver_id = ? AND COALESCE(deleted_for_receiver, false) = false))
                 ORDER BY timestamp ASC
                 """,
                 (rs, rowNum) -> {
@@ -169,9 +175,15 @@ public class ChatController {
                             .fileSize(hasFileSize ? fileSize : null)
                             .timestamp(ts != null ? ts.toLocalDateTime() : null)
                             .seen(rs.getBoolean("seen"))
+                            .edited(rs.getBoolean("edited"))
+                            .deletedForEveryone(rs.getBoolean("deleted_for_everyone"))
+                            .replyToId(rs.getObject("reply_to_id") != null ? rs.getLong("reply_to_id") : null)
+                            .replyToSenderName(rs.getString("reply_to_sender_name"))
+                            .replyToContent(rs.getString("reply_to_content"))
+                            .replyToMediaType(rs.getString("reply_to_media_type"))
                             .build();
                 },
-                user1, user2, user2, user1
+                viewerId, peerId, peerId, viewerId
         );
     }
 
@@ -189,7 +201,176 @@ public class ChatController {
                 .fileSize(msg.getFileSize())
                 .timestamp(msg.getTimestamp())
                 .seen(msg.isSeen())
+                .edited(Boolean.TRUE.equals(msg.getEdited()))
+                .deletedForEveryone(Boolean.TRUE.equals(msg.getDeletedForEveryone()))
+                .replyToId(msg.getReplyToId())
+                .replyToSenderName(msg.getReplyToSenderName())
+                .replyToContent(msg.getReplyToContent())
+                .replyToMediaType(msg.getReplyToMediaType())
                 .build();
+    }
+
+    @PutMapping("/messages/{messageId}")
+    @Transactional
+    public ResponseEntity<ChatMessage> editMessage(
+            @PathVariable Long messageId,
+            @RequestBody Map<String, String> body
+    ) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User currentUser = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+
+        Message msg = messageRepository.findById(messageId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message not found"));
+
+        if (!msg.getSender().getId().equals(currentUser.getId())) {
+            throw new AccessDeniedException("You can only edit your own messages");
+        }
+        if (Boolean.TRUE.equals(msg.getDeletedForEveryone())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot edit a deleted message");
+        }
+
+        String nextContent = body != null && body.get("content") != null ? body.get("content").trim() : "";
+        if (nextContent.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content cannot be empty");
+        }
+
+        msg.setContent(nextContent);
+        msg.setEdited(true);
+        Message saved = messageRepository.save(msg);
+
+        ChatMessage dto = toChatMessage(saved);
+        dto.setEventType("EDIT");
+        messagingTemplate.convertAndSend("/topic/private/" + saved.getReceiver().getId(), dto);
+        messagingTemplate.convertAndSend("/topic/private/" + saved.getSender().getId(), dto);
+        return ResponseEntity.ok(dto);
+    }
+
+    @PostMapping("/messages/delete")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> deleteMessages(@RequestBody Map<String, Object> body) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User currentUser = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+
+        Object rawIds = body != null ? body.get("messageIds") : null;
+        String mode = body != null && body.get("mode") != null
+                ? String.valueOf(body.get("mode")).toUpperCase()
+                : "ME";
+
+        if (!(rawIds instanceof List<?> idList) || idList.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No messages selected");
+        }
+
+        List<Long> ids = idList.stream()
+                .filter(Number.class::isInstance)
+                .map(n -> ((Number) n).longValue())
+                .toList();
+
+        List<Message> msgs = messageRepository.findAllById(ids);
+        Long uid = currentUser.getId();
+
+        if ("EVERYONE".equals(mode)) {
+            for (Message m : msgs) {
+                if (!m.getSender().getId().equals(uid)) {
+                    throw new AccessDeniedException("You can only delete your own messages for everyone");
+                }
+            }
+            for (Message m : msgs) {
+                m.setDeletedForEveryone(true);
+                m.setContent("This message was deleted");
+                m.setMediaData(null);
+                m.setMediaContentType(null);
+                m.setMediaType("TEXT");
+                m.setFileName(null);
+                m.setFileSize(null);
+                m.setEdited(false);
+                Message saved = messageRepository.save(m);
+
+                ChatMessage dto = toChatMessage(saved);
+                dto.setEventType("DELETE_EVERYONE");
+                messagingTemplate.convertAndSend("/topic/private/" + saved.getReceiver().getId(), dto);
+                messagingTemplate.convertAndSend("/topic/private/" + saved.getSender().getId(), dto);
+            }
+        } else {
+            for (Message m : msgs) {
+                if (m.getSender().getId().equals(uid)) {
+                    m.setDeletedForSender(true);
+                } else if (m.getReceiver().getId().equals(uid)) {
+                    m.setDeletedForReceiver(true);
+                } else {
+                    throw new AccessDeniedException("Not authorized to delete this message");
+                }
+                messageRepository.save(m);
+            }
+        }
+
+        return ResponseEntity.ok(Map.of("deletedIds", ids, "mode", mode));
+    }
+
+    @PostMapping("/clear/{peerId}")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> clearChatForMe(@PathVariable Long peerId) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User currentUser = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+        Long uid = currentUser.getId();
+
+        jdbcTemplate.update(
+                "UPDATE message SET deleted_for_sender = true WHERE sender_id = ? AND receiver_id = ?",
+                uid, peerId
+        );
+        jdbcTemplate.update(
+                "UPDATE message SET deleted_for_receiver = true WHERE receiver_id = ? AND sender_id = ?",
+                uid, peerId
+        );
+        return ResponseEntity.ok(Map.of("cleared", true, "peerId", peerId));
+    }
+
+    @PostMapping("/send")
+    @Transactional
+    public ResponseEntity<ChatMessage> sendMessageRest(@RequestBody Map<String, Object> body) {
+        String email = SecurityContextHolder.getContext().getAuthentication().getName();
+        User sender = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User not found"));
+
+        Long receiverId = body != null && body.get("receiverId") instanceof Number n
+                ? n.longValue()
+                : null;
+        String content = body != null && body.get("content") != null
+                ? String.valueOf(body.get("content")).trim()
+                : "";
+        if (receiverId == null || content.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Receiver and message content are required");
+        }
+        User receiver = userRepository.findById(receiverId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Receiver not found"));
+
+        Long replyToId = body != null && body.get("replyToId") instanceof Number rn ? rn.longValue() : null;
+        String replyToSenderName = body != null && body.get("replyToSenderName") != null
+                ? String.valueOf(body.get("replyToSenderName")) : null;
+        String replyToContent = body != null && body.get("replyToContent") != null
+                ? String.valueOf(body.get("replyToContent")) : null;
+        String replyToMediaType = body != null && body.get("replyToMediaType") != null
+                ? String.valueOf(body.get("replyToMediaType")) : null;
+
+        Message saved = messageRepository.save(Message.builder()
+                .sender(sender)
+                .receiver(receiver)
+                .content(content)
+                .mediaType("TEXT")
+                .timestamp(LocalDateTime.now())
+                .seen(false)
+                .replyToId(replyToId)
+                .replyToSenderName(replyToSenderName)
+                .replyToContent(replyToContent)
+                .replyToMediaType(replyToMediaType)
+                .build());
+
+        ChatMessage dto = toChatMessage(saved);
+        messagingTemplate.convertAndSend("/topic/private/" + receiver.getId(), dto);
+        messagingTemplate.convertAndSend("/topic/private/" + sender.getId(), dto);
+        return ResponseEntity.ok(dto);
     }
 
     @PostMapping(value = "/attachment", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -334,6 +515,10 @@ public class ChatController {
                 .mediaType("TEXT")
                 .timestamp(LocalDateTime.now())
                 .seen(false)
+                .replyToId(message.getReplyToId())
+                .replyToSenderName(message.getReplyToSenderName())
+                .replyToContent(message.getReplyToContent())
+                .replyToMediaType(message.getReplyToMediaType())
                 .build();
 
         Message saved = messageRepository.save(entity);

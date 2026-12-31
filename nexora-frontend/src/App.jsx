@@ -6,6 +6,8 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Navbar from "./components/Navbar";
 import AdminNavbar from "./components/AdminNavbar"; // ✅ ADDED
+import { CallProvider } from "./context/CallContext";
+import { ActiveGameProvider } from "./context/ActiveGameContext";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Leaderboard = lazy(() => import("./pages/Leaderboard"));
@@ -378,7 +380,11 @@ function Layout() {
 function App() {
   return (
     <Router>
-      <Layout />
+      <CallProvider>
+        <ActiveGameProvider>
+          <Layout />
+        </ActiveGameProvider>
+      </CallProvider>
     </Router>
   );
 }

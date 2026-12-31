@@ -429,7 +429,8 @@ public class MultiplayerGameService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Illegal chess move");
         }
 
-        List<String> simulated = simulateChessMove(board, from, to);
+        String promotion = payload.get("promotion") != null ? String.valueOf(payload.get("promotion")) : "q";
+        List<String> simulated = simulateChessMove(board, from, to, promotion);
         if (isChessKingInCheck(simulated, isWhiteTurn)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Move leaves your King in check");
         }
@@ -465,6 +466,10 @@ public class MultiplayerGameService {
     }
 
     private List<String> simulateChessMove(List<String> board, int from, int to) {
+        return simulateChessMove(board, from, to, "q");
+    }
+
+    private List<String> simulateChessMove(List<String> board, int from, int to, String promotion) {
         List<String> next = new ArrayList<>(board);
         String piece = next.get(from);
         int r1 = from / 8, c1 = from % 8;
@@ -482,9 +487,12 @@ public class MultiplayerGameService {
                 next.set(r1 * 8 + 0, "");
             }
         }
+        String promo = (promotion != null && List.of("q", "r", "b", "n").contains(promotion.toLowerCase()))
+                ? promotion.toLowerCase()
+                : "q";
         String movedPiece = piece;
-        if ("P".equals(piece) && r2 == 0) movedPiece = "Q";
-        if ("p".equals(piece) && r2 == 7) movedPiece = "q";
+        if ("P".equals(piece) && r2 == 0) movedPiece = promo.toUpperCase();
+        if ("p".equals(piece) && r2 == 7) movedPiece = promo.toLowerCase();
         next.set(to, movedPiece);
         next.set(from, "");
         return next;

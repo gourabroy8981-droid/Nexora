@@ -21,5 +21,20 @@ public class ChatMessage {
     private Long fileSize;
 
     private LocalDateTime timestamp;
-    private boolean seen;
+
+    @Builder.Default
+    private Boolean seen = false;
+
+    @Builder.Default
+    private Boolean edited = false;
+
+    @Builder.Default
+    private Boolean deletedForEveryone = false;
+
+    private String eventType;
+
+    private Long replyToId;
+    private String replyToSenderName;
+    private String replyToContent;
+    private String replyToMediaType;
 }

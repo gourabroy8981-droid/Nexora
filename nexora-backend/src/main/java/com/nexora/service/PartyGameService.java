@@ -253,6 +253,8 @@ public class PartyGameService {
                 }
                 s.put("tokens", tokens);
                 s.put("dice", null);
+                s.put("playerDice", new ArrayList<>(Collections.nCopies(playerCount, null)));
+                s.put("consecutiveSixes", 0);
                 s.put("phase", "ROLL"); // ROLL | MOVE
                 s.put("log", "Roll the dice to begin!");
             }
@@ -277,6 +279,7 @@ public class PartyGameService {
                 s.put("direction", 1);
                 List<Boolean> unoSafe = new ArrayList<>(Collections.nCopies(playerCount, false));
                 s.put("unoSafe", unoSafe);
+                s.put("canPassAfterDraw", false);
                 s.put("log", "UNO started! Match color or value.");
             }
             case "carrom" -> {
@@ -316,16 +319,37 @@ public class PartyGameService {
 
         if ("ROLL".equals(action)) {
             int dice = new Random().nextInt(6) + 1;
+            int consecutiveSixes = ((Number) s.getOrDefault("consecutiveSixes", 0)).intValue();
+            List<Integer> playerDice = (List<Integer>) s.computeIfAbsent(
+                    "playerDice", k -> new ArrayList<>(Collections.nCopies(n, null))
+            );
+            playerDice.set(pIdx, dice);
             s.put("dice", dice);
+
+            if (dice == 6 && consecutiveSixes >= 2) {
+                s.put("consecutiveSixes", 0);
+                s.put("phase", "ROLL");
+                int nextIdx = (pIdx + 1) % n;
+                playerDice.set(nextIdx, null);
+                s.put("log", room.getPlayers().get(pIdx).getName() + " rolled three 6s! Turn forfeited → "
+                        + room.getPlayers().get(nextIdx).getName());
+                room.setCurrentTurnIndex(nextIdx);
+                return;
+            }
+
             List<Integer> myTokens = tokens.get(pIdx);
             boolean canMove = myTokens.stream().anyMatch(pos ->
                     (pos == -1 && dice == 6) || (pos >= 0 && pos < 57 && pos + dice <= 57)
             );
             if (!canMove) {
+                s.put("consecutiveSixes", 0);
                 s.put("phase", "ROLL");
+                int nextIdx = (pIdx + 1) % n;
+                playerDice.set(nextIdx, null);
                 s.put("log", room.getPlayers().get(pIdx).getName() + " rolled " + dice + " (no valid moves).");
-                room.setCurrentTurnIndex((pIdx + 1) % n);
+                room.setCurrentTurnIndex(nextIdx);
             } else {
+                s.put("consecutiveSixes", dice == 6 ? consecutiveSixes + 1 : 0);
                 s.put("phase", "MOVE");
                 s.put("log", room.getPlayers().get(pIdx).getName() + " rolled " + dice + "! Pick a token.");
             }
@@ -376,13 +400,21 @@ public class PartyGameService {
             }
 
             s.put("phase", "ROLL");
+            List<Integer> playerDice = (List<Integer>) s.computeIfAbsent(
+                    "playerDice", k -> new ArrayList<>(Collections.nCopies(n, null))
+            );
             if (capturedName != null) {
+                playerDice.set(pIdx, null);
                 s.put("log", "💥 " + room.getPlayers().get(pIdx).getName() + " captured " + capturedName + "'s token! Bonus roll!");
             } else if (dice == 6) {
+                playerDice.set(pIdx, null);
                 s.put("log", room.getPlayers().get(pIdx).getName() + " rolled 6 and gets another turn!");
             } else {
-                room.setCurrentTurnIndex((pIdx + 1) % n);
-                s.put("log", room.getPlayers().get(room.getCurrentTurnIndex()).getName() + "'s turn.");
+                s.put("consecutiveSixes", 0);
+                int nextIdx = (pIdx + 1) % n;
+                playerDice.set(nextIdx, null);
+                room.setCurrentTurnIndex(nextIdx);
+                s.put("log", room.getPlayers().get(nextIdx).getName() + "'s turn.");
             }
         }
     }
@@ -426,18 +458,38 @@ public class PartyGameService {
         }
 
         if ("DRAW".equals(action)) {
+            if (Boolean.TRUE.equals(s.get("canPassAfterDraw"))) return;
             if (deck.isEmpty()) {
                 deck.addAll(buildUnoDeck());
                 Collections.shuffle(deck);
             }
-            hands.get(pIdx).add(deck.remove(0));
+            Map<String, String> drawn = deck.remove(0);
+            hands.get(pIdx).add(drawn);
             unoSafe.set(pIdx, false);
-            s.put("log", room.getPlayers().get(pIdx).getName() + " drew a card.");
-            room.setCurrentTurnIndex((pIdx + dir + n) % n);
+            boolean playableDrawn = "WILD".equals(drawn.get("color"))
+                    || drawn.get("color").equals(activeColor)
+                    || drawn.get("value").equals(topCard.get("value"));
+            if (playableDrawn) {
+                s.put("canPassAfterDraw", true);
+                s.put("log", room.getPlayers().get(pIdx).getName() + " drew a playable card! Play it or Pass.");
+            } else {
+                s.put("canPassAfterDraw", false);
+                s.put("log", room.getPlayers().get(pIdx).getName() + " drew a card.");
+                room.setCurrentTurnIndex((pIdx + dir + n) % n);
+            }
+            return;
+        }
+
+        if ("PASS".equals(action)) {
+            s.put("canPassAfterDraw", false);
+            int nextIdx = (pIdx + dir + n) % n;
+            s.put("log", room.getPlayers().get(pIdx).getName() + " passed → " + room.getPlayers().get(nextIdx).getName() + "'s turn.");
+            room.setCurrentTurnIndex(nextIdx);
             return;
         }
 
         if ("PLAY".equals(action)) {
+            s.put("canPassAfterDraw", false);
             int cardIdx = ((Number) payload.get("cardIndex")).intValue();
             List<Map<String, String>> hand = hands.get(pIdx);
             if (cardIdx < 0 || cardIdx >= hand.size()) {

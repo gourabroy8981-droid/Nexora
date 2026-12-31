@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { playGameSound } from "../../utils/soundAndNotify";
 
 const BOARD_SIZE = 440;
 const POCKETS = [
@@ -67,6 +68,7 @@ function CarromBoard({
   const [botAim, setBotAim] = useState(null);
   const [animating, setAnimating] = useState(false);
   const [scorePop, setScorePop] = useState(null);
+  const [queenPendingPlayer, setQueenPendingPlayer] = useState(null);
 
   const viewAngle = getViewRotation(myPlayerIndex, players.length);
   const relativeTurnIndex =
@@ -408,6 +410,9 @@ function CarromBoard({
 
     let myPoints = 0;
     let oppPoints = 0;
+    let pocketedOwnThisShot = false;
+    let pocketedQueenThisShot = false;
+    let strikerPocketed = false;
     let steps = 0;
 
     const tick = () => {
@@ -458,11 +463,22 @@ function CarromBoard({
         }
       }
 
+      for (const p of POCKETS) {
+        if (!strikerPocketed && Math.hypot(striker.px - p.x, striker.py - p.y) < 19) {
+          strikerPocketed = true;
+          striker.vx = 0;
+          striker.vy = 0;
+          pocketFlashRef.current.push({ x: p.x, y: p.y, life: 20, color: "#f43f5e" });
+          break;
+        }
+      }
+
       for (const c of simCoins) {
         if (c.pocketed) continue;
         for (const p of POCKETS) {
           if (Math.hypot(c.px - p.x, c.py - p.y) < 19) {
             c.pocketed = true;
+            playGameSound("card");
             pocketFlashRef.current.push({
               x: p.x,
               y: p.y,
@@ -470,11 +486,13 @@ function CarromBoard({
               color: c.color === "RED" ? "#fb7185" : "#34d399",
             });
             if (c.color === "RED") {
-              myPoints += 50;
+              pocketedQueenThisShot = true;
             } else if (!isBW) {
               myPoints += 10;
+              pocketedOwnThisShot = true;
             } else if (c.color === myAssignedColor) {
               myPoints += 20;
+              pocketedOwnThisShot = true;
             } else {
               oppPoints += 20;
             }
@@ -499,11 +517,8 @@ function CarromBoard({
       } else {
         setAnimating(false);
         setStrikerOffset(0);
-        if (myPoints > 0) {
-          setScorePop(myPoints >= 50 ? `+${myPoints} 👑 QUEEN!` : `+${myPoints} pts!`);
-          setTimeout(() => setScorePop(null), 1300);
-        }
-        const nextCoins = simCoins.map((c) => {
+
+        let nextCoins = simCoins.map((c) => {
           const canon = rotatePoint(c.px - cx, c.py - cy, -viewAngle);
           return {
             x: Math.round(canon.x * 10) / 10,
@@ -512,6 +527,51 @@ function CarromBoard({
             pocketed: c.pocketed,
           };
         });
+
+        // Striker Foul
+        if (strikerPocketed) {
+          oppPoints += 10;
+          myPoints = 0;
+          setScorePop("Foul! Striker Pocketed (-10)");
+          setTimeout(() => setScorePop(null), 1400);
+        }
+
+        // Queen Cover Rule
+        if (queenPendingPlayer === currentTurnIndex) {
+          if (pocketedOwnThisShot && !strikerPocketed) {
+            myPoints += 50;
+            setQueenPendingPlayer(null);
+            setScorePop(`+${myPoints} Queen Covered!`);
+            setTimeout(() => setScorePop(null), 1400);
+          } else {
+            nextCoins = nextCoins.map((c) =>
+              c.color === "RED" ? { ...c, x: 0, y: 0, pocketed: false } : c
+            );
+            setQueenPendingPlayer(null);
+            if (!strikerPocketed) {
+              setScorePop("Queen Returned to Center!");
+              setTimeout(() => setScorePop(null), 1400);
+            }
+          }
+        } else if (pocketedQueenThisShot && !strikerPocketed) {
+          if (pocketedOwnThisShot) {
+            myPoints += 50;
+            setScorePop(`+${myPoints} Queen Covered!`);
+            setTimeout(() => setScorePop(null), 1400);
+          } else {
+            setQueenPendingPlayer(currentTurnIndex);
+            setScorePop("Queen Pocketed! Cover next shot");
+            setTimeout(() => setScorePop(null), 1400);
+          }
+        } else if (pocketedQueenThisShot && strikerPocketed) {
+          nextCoins = nextCoins.map((c) =>
+            c.color === "RED" ? { ...c, x: 0, y: 0, pocketed: false } : c
+          );
+        } else if (myPoints > 0 && !strikerPocketed) {
+          setScorePop(`+${myPoints} pts!`);
+          setTimeout(() => setScorePop(null), 1300);
+        }
+
         onShotComplete(nextCoins, myPoints, oppPoints);
       }
     };
@@ -614,7 +674,7 @@ function CarromBoard({
           value={strikerOffset}
           disabled={!myTurn || animating}
           onChange={(e) => setStrikerOffset(Number(e.target.value))}
-          className="w-full accent-indigo-400 cursor-pointer"
+          className="w-full h-2 accent-indigo-400 cursor-pointer touch-manipulation"
         />
       </div>
 

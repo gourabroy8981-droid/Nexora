@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Bot, Maximize2, Minimize2, RotateCcw, Trophy, Users } from "lucide-react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Bot, HelpCircle, Maximize2, Minimize2, RotateCcw, Trophy, Users } from "lucide-react";
+import { useActiveGame } from "../../context/ActiveGameContext";
+import GameRulesModal from "../../components/GameRulesModal";
 import { PARTY_GAMES_CATALOG } from "./gamesCatalog";
 import LudoBoard from "./LudoBoard";
 import UnoBoard from "./UnoBoard";
@@ -62,9 +64,12 @@ function makePlayers(count, mode) {
 
 function PartyLocalGame() {
   const { slug } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { containerRef, isFullscreen, toggleFullscreen } = useGameFullscreen();
+  const { registerActiveGame, clearActiveGame } = useActiveGame();
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   const game = PARTY_GAMES_CATALOG.find((g) => g.slug === slug);
   const mode = searchParams.get("mode") === "local" ? "local" : "ai";
@@ -72,12 +77,32 @@ function PartyLocalGame() {
   const teamMode = searchParams.get("team") === "team" && count === 4;
   const carromRule = searchParams.get("rule") === "bw" ? "bw" : "freestyle";
 
-  const [players, setPlayers] = useState(() => makePlayers(count, mode));
-  const [turn, setTurn] = useState(0);
+  const storageKey = `nexora_party_local_${slug}_${mode}_${count}`;
+
+  const [players, setPlayers] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) return JSON.parse(saved).players || makePlayers(count, mode);
+    } catch { /* ignore */ }
+    return makePlayers(count, mode);
+  });
+  const [turn, setTurn] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) return JSON.parse(saved).turn ?? 0;
+    } catch { /* ignore */ }
+    return 0;
+  });
   const [winner, setWinner] = useState(null);
 
   // Ludo state
-  const [tokens, setTokens] = useState(() => Array.from({ length: count }, () => [-1, -1, -1, -1]));
+  const [tokens, setTokens] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved && JSON.parse(saved).tokens) return JSON.parse(saved).tokens;
+    } catch { /* ignore */ }
+    return Array.from({ length: count }, () => [-1, -1, -1, -1]);
+  });
   const [dice, setDice] = useState(null);
   const [playerDice, setPlayerDice] = useState(() => Array(count).fill(null));
   const [ludoPhase, setLudoPhase] = useState("ROLL");
@@ -87,6 +112,10 @@ function PartyLocalGame() {
   // UNO state
   const [canPassAfterDraw, setCanPassAfterDraw] = useState(false);
   const [unoState, setUnoState] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved && JSON.parse(saved).unoState) return JSON.parse(saved).unoState;
+    } catch { /* ignore */ }
     const deck = buildUnoDeck();
     const hands = Array.from({ length: count }, () => deck.splice(0, 7));
     let topCard = deck.shift();
@@ -105,7 +134,34 @@ function PartyLocalGame() {
   });
 
   // Carrom state
-  const [coins, setCoins] = useState(buildCarromCoins);
+  const [coins, setCoins] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved && JSON.parse(saved).coins) return JSON.parse(saved).coins;
+    } catch { /* ignore */ }
+    return buildCarromCoins();
+  });
+
+  useEffect(() => {
+    if (!game) return;
+    if (winner) {
+      clearActiveGame();
+      try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ players, turn, tokens, unoState, coins })
+      );
+    } catch { /* ignore */ }
+    registerActiveGame({
+      title: `${game.title} (${count}P)`,
+      path: `${location.pathname}${location.search}`,
+      basePath: location.pathname,
+      subtitle: `${players[turn]?.name || "Player"}'s Turn`,
+    });
+  }, [players, turn, tokens, unoState, coins, winner, game?.title, count]);
 
   const resetAll = (nextMode = mode, nextCount = count) => {
     setPlayers(makePlayers(nextCount, nextMode));
@@ -137,7 +193,9 @@ function PartyLocalGame() {
   };
 
   useEffect(() => {
-    resetAll(mode, count);
+    if (!sessionStorage.getItem(storageKey)) {
+      resetAll(mode, count);
+    }
   }, [slug, mode, count]);
 
   // Smart realistic Bot automation for Ludo & UNO (Carrom Bot animates on CarromBoard)
@@ -492,18 +550,27 @@ function PartyLocalGame() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
               {mode === "ai" ? <Bot className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
               <span>{mode === "ai" ? "vs Smart Bots" : "Pass & Play"}</span>
               {teamMode ? " • 2v2" : ""}
             </span>
             <button
+              type="button"
+              onClick={() => setRulesOpen(true)}
+              className="p-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title="Game Rules"
+              aria-label="Game Rules"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
               onClick={toggleFullscreen}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              <span>{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
+              <span className="hidden sm:inline">{isFullscreen ? "Exit Full" : "Fullscreen"}</span>
             </button>
           </div>
         </div>
@@ -577,6 +644,7 @@ function PartyLocalGame() {
           )}
         </div>
       </div>
+      <GameRulesModal slug={slug} open={rulesOpen} onClose={() => setRulesOpen(false)} />
     </div>
   );
 }

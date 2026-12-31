@@ -5,10 +5,13 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     @apply bg-[#F8FAFC] text-slate-900 dark:bg-[#090D16] dark:text-slate-100 antialiased transition-colors duration-200;
+    overscroll-behavior-y: contain;
   }
 }
 

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { playGameSound } from "../../utils/soundAndNotify";
 
 export const INITIAL_CHESS_BOARD = [
   "r", "n", "b", "q", "k", "b", "n", "r",
@@ -258,6 +259,7 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
         return;
       }
       setSelected(null);
+      playGameSound("move");
       onMove(from, idx);
       return;
     }
@@ -407,6 +409,7 @@ function ChessBoard({ board, canPlay, whiteTurn, lastMove, onMove }) {
                       const { from, to } = pendingPromotion;
                       setPendingPromotion(null);
                       setSelected(null);
+                      playGameSound("move");
                       onMove(from, to, promo);
                     }}
                     className="flex flex-col items-center gap-1 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-amber-500/30 border border-white/25 text-white transition"

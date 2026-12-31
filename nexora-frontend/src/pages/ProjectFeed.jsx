@@ -5,6 +5,7 @@ import { jwtDecode } from "jwt-decode";
 import { useToast } from "../context/ToastContext";
 import { NexoraIcon } from "../components/NexoraLogo";
 import ConfirmModal from "../components/ConfirmModal";
+import PullToRefresh from "../components/PullToRefresh";
 import { parseUtcDate } from "../utils/dateUtils";
 import {
   Bookmark,
@@ -279,18 +280,19 @@ function ProjectFeed() {
   const hasActiveFilters = Boolean(search.trim() || tech.trim());
 
   return (
+    <PullToRefresh onRefresh={() => fetchProjects(0, false)}>
     <div className="min-h-[calc(100vh-64px)] bg-[#F8FAFC] dark:bg-[#090D16] py-4 sm:py-8 px-3 sm:px-6 transition-colors duration-200 font-sans overflow-x-hidden">
       <div className="max-w-5xl mx-auto">
         {/* HEADER */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-          <div className="flex items-center gap-3">
-            <NexoraIcon className="w-9 h-9" />
-            <div>
-              <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight">
+        <div className="flex items-center justify-between gap-2.5 mb-4 sm:mb-6">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <NexoraIcon className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white leading-tight truncate">
                 Project Feed
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                Explore builds, save favorites, and collaborate with developers
+              <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 truncate">
+                Explore builds, save favorites, and collaborate
               </p>
             </div>
           </div>
@@ -298,21 +300,21 @@ function ProjectFeed() {
           <button
             type="button"
             onClick={() => navigate("/create-project")}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition shrink-0 touch-manipulation"
           >
             <Plus className="w-4 h-4" />
-            New Project
+            <span>New Project</span>
           </button>
         </div>
 
         {/* TABS + SEARCH / FILTER / SORT */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 mb-6 space-y-3.5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-2">
+        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 mb-5 sm:mb-6 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setTab("all")}
-                className={`px-4 py-1.5 rounded-xl text-sm font-semibold transition ${
+                className={`px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition whitespace-nowrap touch-manipulation ${
                   tab === "all"
                     ? "bg-indigo-600 text-white shadow-sm"
                     : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -323,27 +325,27 @@ function ProjectFeed() {
               <button
                 type="button"
                 onClick={() => setTab("saved")}
-                className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-sm font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition whitespace-nowrap touch-manipulation ${
                   tab === "saved"
                     ? "bg-amber-500 text-slate-950 shadow-sm"
                     : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
                 }`}
               >
-                <Bookmark className="w-4 h-4" />
+                <Bookmark className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 Saved
               </button>
             </div>
 
             {tab === "all" && (
-              <div className="inline-flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-slate-400" />
+              <div className="inline-flex items-center gap-1.5 shrink-0">
+                <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 hidden sm:block" />
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl text-sm bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 outline-none"
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 outline-none"
                 >
-                  <option value="latest">Sort: Latest</option>
-                  <option value="likes">Sort: Most Liked</option>
+                  <option value="latest">Latest</option>
+                  <option value="likes">Most Liked</option>
                 </select>
               </div>
             )}
@@ -377,8 +379,8 @@ function ProjectFeed() {
                 </button>
               </form>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1 shrink-0">
                   Popular:
                 </span>
                 {QUICK_TECH_FILTERS.map((chip) => {
@@ -388,7 +390,7 @@ function ProjectFeed() {
                       key={chip}
                       type="button"
                       onClick={() => applyTechFilter(chip)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition shrink-0 touch-manipulation ${
                         active
                           ? "bg-indigo-600 text-white"
                           : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:text-indigo-600 dark:hover:text-indigo-400"
@@ -402,10 +404,10 @@ function ProjectFeed() {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition ml-auto"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 transition shrink-0 sm:ml-auto"
                   >
                     <X className="w-3.5 h-3.5" />
-                    Clear filters
+                    Clear
                   </button>
                 )}
               </div>
@@ -546,16 +548,16 @@ function ProjectFeed() {
                     )}
                   </div>
 
-                  <div className="flex flex-col sm:flex-row justify-between items-center mt-4 sm:mt-5 pt-4 border-t border-slate-200/80 dark:border-slate-800 gap-3">
-                    <div className="flex flex-wrap justify-center sm:justify-start gap-2">
+                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-slate-200/80 dark:border-slate-800 gap-2.5 sm:gap-3">
+                    <div className="flex flex-wrap items-center justify-start gap-1.5 sm:gap-2">
                       {project.githubLink && (
                         <a
                           href={project.githubLink}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-700 rounded-xl text-xs sm:text-sm font-medium transition"
+                          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-700 rounded-xl text-xs sm:text-sm font-medium transition touch-manipulation"
                         >
-                          <GithubIcon className="w-4 h-4" />
+                          <GithubIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           GitHub
                         </a>
                       )}
@@ -564,30 +566,30 @@ function ProjectFeed() {
                           href={project.liveDemoLink}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-medium transition"
+                          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-medium transition touch-manipulation"
                         >
-                          <ExternalLink className="w-4 h-4" />
+                          <ExternalLink className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           Demo
                         </a>
                       )}
                       <button
                         type="button"
                         onClick={() => navigate(`/chat/${project.ownerId}`)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs sm:text-sm font-semibold transition"
+                        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-xl text-xs sm:text-sm font-semibold transition touch-manipulation"
                       >
-                        <MessageSquare className="w-4 h-4" />
+                        <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                         Message
                       </button>
                       <button
                         type="button"
                         onClick={() => navigate(`/projects/${project.id}`)}
-                        className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl text-xs sm:text-sm font-medium transition"
+                        className="px-2.5 sm:px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl text-xs sm:text-sm font-medium transition touch-manipulation"
                       >
                         Details
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
                       {project.ownerEmail === loggedInUserEmail && (
                         <>
                           <button
@@ -813,6 +815,7 @@ function ProjectFeed() {
         onCancel={() => !deleting && setDeleteProjectId(null)}
       />
     </div>
+    </PullToRefresh>
   );
 }
 
