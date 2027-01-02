@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import API from "../services/api";
+import { Loader2 } from "lucide-react";
+import API, { isTransientBackendError } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import { ThemeContext } from "../context/ThemeContext";
 
@@ -36,10 +37,12 @@ function GoogleSignInButton() {
   const { showToast } = useToast();
   const { darkMode } = useContext(ThemeContext);
   const [gsiReady, setGsiReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [scriptFailed, setScriptFailed] = useState(false);
 
-  const handleCredential = async (response) => {
+  const submitGoogleToken = async (idToken, attempt = 0) => {
     try {
-      const res = await API.post("/auth/google", { idToken: response.credential });
+      const res = await API.post("/auth/google", { idToken });
       const { token, userId } = res.data;
       localStorage.setItem("token", token);
       try {
@@ -53,11 +56,47 @@ function GoogleSignInButton() {
       showToast("Signed in with Google!", "success");
       navigate("/dashboard");
     } catch (err) {
-      showToast(err.response?.data?.message || "Google sign-in failed", "error");
+      if (attempt < 1 && isTransientBackendError(err)) {
+        showToast("Waking up server, retrying Google sign-in...", "info");
+        await new Promise((r) => setTimeout(r, 2000));
+        return submitGoogleToken(idToken, attempt + 1);
+      }
+      showToast(err.response?.data?.message || "Google sign-in failed. Please try again.", "error");
     }
   };
 
-  useEffect(() => {
+  const handleCredential = async (response) => {
+    if (!response?.credential || signingIn) return;
+    setSigningIn(true);
+    try {
+      await submitGoogleToken(response.credential);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const renderGoogleButton = () => {
+    if (!window.google?.accounts?.id || !gsiRef.current) return;
+    const containerWidth = Math.floor(containerRef.current?.offsetWidth || 340);
+    const width = Math.min(400, Math.max(240, containerWidth));
+    gsiRef.current.innerHTML = "";
+    window.google.accounts.id.renderButton(gsiRef.current, {
+      theme: darkMode ? "filled_black" : "outline",
+      size: "large",
+      width,
+      text: "continue_with",
+      shape: "rectangular",
+      logo_alignment: "center",
+    });
+    // Scale horizontally if container is wider than Google's 400px cap so full button is clickable
+    const scaleX = containerWidth > width ? containerWidth / width : 1;
+    gsiRef.current.style.transform = `scale(${scaleX}, 1.15)`;
+    gsiRef.current.style.transformOrigin = "center center";
+    setGsiReady(true);
+    setScriptFailed(false);
+  };
+
+  const loadGsiScript = () => {
     if (!GOOGLE_CLIENT_ID || !gsiRef.current) return;
 
     const initGsi = () => {
@@ -66,17 +105,7 @@ function GoogleSignInButton() {
         client_id: GOOGLE_CLIENT_ID,
         callback: handleCredential,
       });
-      const width = Math.min(400, Math.max(220, containerRef.current?.offsetWidth || 340));
-      gsiRef.current.innerHTML = "";
-      window.google.accounts.id.renderButton(gsiRef.current, {
-        theme: darkMode ? "filled_black" : "outline",
-        size: "large",
-        width,
-        text: "continue_with",
-        shape: "rectangular",
-        logo_alignment: "center",
-      });
-      setGsiReady(true);
+      renderGoogleButton();
     };
 
     if (window.google?.accounts?.id) {
@@ -96,33 +125,76 @@ function GoogleSignInButton() {
     script.async = true;
     script.defer = true;
     script.onload = initGsi;
+    script.onerror = () => setScriptFailed(true);
     document.head.appendChild(script);
+  };
+
+  useEffect(() => {
+    const cleanup = loadGsiScript();
+    const ro =
+      typeof ResizeObserver !== "undefined" && containerRef.current
+        ? new ResizeObserver(() => {
+            if (window.google?.accounts?.id && gsiRef.current) {
+              renderGoogleButton();
+            }
+          })
+        : null;
+    if (ro && containerRef.current) {
+      ro.observe(containerRef.current);
+    }
+    return () => {
+      if (typeof cleanup === "function") cleanup();
+      ro?.disconnect();
+    };
   }, [darkMode]);
 
   const handleFallbackClick = () => {
     if (!GOOGLE_CLIENT_ID) {
       showToast("Set VITE_GOOGLE_CLIENT_ID in nexora-frontend/.env to enable Google Sign-In", "info");
-    } else if (!gsiReady) {
-      showToast("Google Sign-In is loading, please try again in a moment.", "info");
+      return;
     }
+    if (scriptFailed) {
+      const old = document.getElementById("google-gsi-script");
+      if (old) old.remove();
+      setScriptFailed(false);
+      loadGsiScript();
+      showToast("Reloading Google Sign-In...", "info");
+      return;
+    }
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+      window.google.accounts.id.prompt();
+      return;
+    }
+    showToast("Google Sign-In is loading, please tap again in a moment.", "info");
   };
 
   return (
-    <div ref={containerRef} className="relative w-full h-[46px]">
-      <button
-        type="button"
-        onClick={handleFallbackClick}
-        className="w-full h-full px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold flex items-center justify-center gap-3 shadow-sm hover:shadow transition-all active:scale-[0.99]"
-      >
-        <GoogleLogoSvg />
-        <span>Continue with Google</span>
-      </button>
-
-      {GOOGLE_CLIENT_ID && (
-        <div
-          ref={gsiRef}
-          className="absolute inset-0 flex items-center justify-center opacity-0 overflow-hidden cursor-pointer"
-        />
+    <div ref={containerRef} className="relative w-full h-[46px] rounded-xl overflow-hidden group">
+      {signingIn ? (
+        <div className="w-full h-full px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 text-sm font-semibold flex items-center justify-center gap-2.5 shadow-sm">
+          <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+          <span>Signing in with Google...</span>
+        </div>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={handleFallbackClick}
+            className="w-full h-full px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 group-hover:bg-slate-50 dark:group-hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold flex items-center justify-center gap-3 shadow-sm group-hover:shadow transition-all active:scale-[0.99]"
+          >
+            <GoogleLogoSvg />
+            <span>{scriptFailed ? "Retry Google Sign-In" : "Continue with Google"}</span>
+          </button>
+          {GOOGLE_CLIENT_ID && (
+            <div
+              ref={gsiRef}
+              className={`absolute inset-0 flex items-center justify-center opacity-[0.01] cursor-pointer ${
+                gsiReady ? "pointer-events-auto" : "pointer-events-none"
+              }`}
+            />
+          )}
+        </>
       )}
     </div>
   );

@@ -14,7 +14,7 @@ import {
   Sun,
   Trophy,
 } from "lucide-react";
-import API from "../services/api";
+import API, { isTransientBackendError, warmUpBackend } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import { ThemeContext } from "../context/ThemeContext";
 import NexoraLogo from "../components/NexoraLogo";
@@ -34,14 +34,16 @@ function Login() {
   const { darkMode, toggleTheme } = useContext(ThemeContext);
 
   useEffect(() => {
+    warmUpBackend();
+  }, []);
+
+  useEffect(() => {
     if (resendCooldown <= 0) return;
     const t = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
     return () => clearTimeout(t);
   }, [resendCooldown]);
 
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+  const attemptLogin = async (attempt = 0) => {
     try {
       const response = await API.post("/users/login", { email, password });
       const { token, userId } = response.data;
@@ -58,6 +60,11 @@ function Login() {
       sessionStorage.setItem("userId", userId);
       navigate("/dashboard");
     } catch (error) {
+      if (attempt < 1 && isTransientBackendError(error)) {
+        showToast("Waking up server, retrying sign-in...", "info");
+        await new Promise((r) => setTimeout(r, 2000));
+        return attemptLogin(attempt + 1);
+      }
       const msg = error.response?.data?.message || error.response?.data || "";
       if (typeof msg === "string" && msg.toLowerCase().includes("verify your email")) {
         setNeedsVerify(true);
@@ -67,6 +74,14 @@ function Login() {
       } else {
         showToast("Login failed. Please try again.", "error");
       }
+    }
+  };
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await attemptLogin(0);
     } finally {
       setLoading(false);
     }

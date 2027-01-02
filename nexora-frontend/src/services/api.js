@@ -22,7 +22,21 @@ export function resolveImageUrl(image) {
 
 const API = axios.create({
   baseURL: API_BASE,
+  timeout: 25000,
 });
+
+let refreshInFlight = false;
+let lastRefreshAttempt = 0;
+
+export function warmUpBackend() {
+  return axios.get(`${API_BASE}/health`, { timeout: 15000 }).catch(() => {});
+}
+
+export function isTransientBackendError(err) {
+  if (!err) return false;
+  if (!err.response) return true;
+  return [502, 503, 504].includes(err.response.status);
+}
 
 const GET_CACHE = new Map();
 const GET_CACHE_TTL_MS = 12000;
@@ -99,6 +113,35 @@ API.interceptors.request.use(
         }
 
         config.headers.Authorization = `Bearer ${token}`;
+
+        // Sliding session refresh: if token is >30 days old (<60 days left on 90-day token), refresh silently
+        const remainingMs = decoded.exp * 1000 - Date.now();
+        const SIXTY_DAYS_MS = 60 * 24 * 60 * 60 * 1000;
+        if (
+          remainingMs > 0 &&
+          remainingMs < SIXTY_DAYS_MS &&
+          !url.includes("/auth/refresh") &&
+          !refreshInFlight &&
+          Date.now() - lastRefreshAttempt > 60000
+        ) {
+          refreshInFlight = true;
+          lastRefreshAttempt = Date.now();
+          axios
+            .post(
+              `${API_BASE}/auth/refresh`,
+              {},
+              { headers: { Authorization: `Bearer ${token}` }, timeout: 15000 }
+            )
+            .then((res) => {
+              if (res.data?.token) {
+                localStorage.setItem("token", res.data.token);
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              refreshInFlight = false;
+            });
+        }
 
         if (config.data instanceof FormData) {
           delete config.headers["Content-Type"];
